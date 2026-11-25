@@ -64,7 +64,7 @@ jobs:
           | Platform | File |
           |---|---|
           | Android | \`$name-android.apk\` |
-          | macOS (Apple silicon + Intel) | \`$name-macos.zip\` |
+          | macOS (Apple silicon) | \`$name-macos.zip\` |
           | Windows 10/11 (x64) | \`$name-windows-x64.zip\` |
 
           Each file has a matching \`.sha256\` checksum.
@@ -147,7 +147,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter config --enable-macos-desktop
+      - run: flutter config --enable-macos-desktop --enable-macos-arm64-only
       - run: flutter pub get
       - run: flutter build macos --release
       - name: Verify and package
@@ -156,7 +156,8 @@ jobs:
         run: |
           app="build/macos/Build/Products/Release/My Little CRM.app"
           codesign --verify --deep --strict "$app"
-          lipo -archs "$app/Contents/MacOS/My Little CRM"
+          archs=$(lipo -archs "$app/Contents/MacOS/My Little CRM")
+          [[ $archs == arm64 ]] || { echo "::error::expected an arm64-only app, got: $archs"; exit 1; }
           mkdir -p dist
           # ditto keeps the bundle's symlinks, permissions and signature intact (zip -r doesn't).
           ditto -c -k --sequesterRsrc --keepParent "$app" "dist/my-little-crm-$VERSION-macos.zip"

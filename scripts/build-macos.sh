@@ -16,6 +16,7 @@ flutter clean
 flutter pub get
 
 # Build signed macOS release
+flutter config --enable-macos-arm64-only
 flutter build macos --release
 
 # Prepare output directory
@@ -43,6 +44,13 @@ for app in "$BUILD_DIR"/*.app; do
        ! grep -q "TeamIdentifier=$TEAM_ID" <<< "$SIGNATURE" ||
        ! grep -q "flags=.*runtime" <<< "$SIGNATURE"; then
         echo "ERROR: Incorrect signing identity or missing hardened runtime."
+        exit 1
+    fi
+
+    # Apple silicon only (flutter config --enable-macos-arm64-only)
+    ARCHS="$(lipo -archs "$APP_PATH/Contents/MacOS/${APP_NAME%.app}")"
+    if [[ "$ARCHS" != "arm64" ]]; then
+        echo "ERROR: Expected an arm64-only app, got: $ARCHS"
         exit 1
     fi
 

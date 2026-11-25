@@ -173,7 +173,7 @@ It:
 2. Builds in parallel, from that commit:
    - **Android**: release-signed universal APK, checked with `apksigner`
      (fails if signed with the debug key)
-   - **macOS**: universal `.app`, zipped with `ditto`. It's ad-hoc signed, not
+   - **macOS**: Apple silicon (arm64) `.app`, zipped with `ditto`. It's ad-hoc signed, not
      notarized, so users must choose **Open Anyway** the first time.
    - **Windows**: x64 release folder, zipped. It's unsigned, so SmartScreen may warn.
 3. Creates release `v<version>` on that commit with
