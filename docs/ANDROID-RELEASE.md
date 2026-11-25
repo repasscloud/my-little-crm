@@ -173,12 +173,13 @@ It:
 2. Builds in parallel, from that commit:
    - **Android**: release-signed universal APK, checked with `apksigner`
      (fails if signed with the debug key)
-   - **macOS**: Apple silicon (arm64) `.app`, zipped with `ditto`. It's ad-hoc signed, not
-     notarized, so users must choose **Open Anyway** the first time.
+   - **macOS**: Apple silicon (arm64) `.app`, signed and sent to Apple for notarization
+     after you approve it. It doesn't hold up the release.
    - **Windows**: x64 release folder, zipped. It's unsigned, so SmartScreen may warn.
 3. Creates release `v<version>` on that commit with
-   `my-little-crm-<version>-android.apk`, `-macos.zip`, `-windows-x64.zip`,
-   a `.sha256` for each, and the notes plus install steps.
+   `my-little-crm-<version>-android.apk`, `-windows-x64.zip`,
+   a `.sha256` for each, and the notes plus install steps. You add `-macos.zip`
+   afterwards: see [APPLE-RELEASE.md](APPLE-RELEASE.md).
 
 ### One-off: add the signing key as repository secrets
 
