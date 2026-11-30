@@ -5,7 +5,7 @@
 #   frk release v1.2.0 android web      several targets
 #   frk release v1.2.0 --all --skip-unavailable
 #
-# See ~/Developer/flutter-release-kit/docs/RELEASING.md and docs/ANDROID-RELEASE.md.
+# See ~/Developer/flutter-release-kit/doc/RELEASING.md and docs/ANDROID-RELEASE.md.
 #
 # This script keeps only the CI path:
 #

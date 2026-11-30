@@ -54,9 +54,9 @@ keytool -list -v -keystore ~/.android-keys/mylittlecrm-release.jks
 ## 2. Signing settings (outside the repo)
 
 Local releases use `frk` from
-[flutter-release-kit](../../flutter-release-kit/docs/RELEASING.md), the same
+[flutter-release-kit](../../flutter-release-kit/doc/RELEASING.md), the same
 tool and layout as every other app. The full step-by-step guide is
-`~/Developer/flutter-release-kit/docs/RELEASING.md`. Settings are in
+`~/Developer/flutter-release-kit/doc/RELEASING.md`. Settings are in
 [`release.yaml`](../release.yaml).
 
 The signing values live in
@@ -225,7 +225,7 @@ Google Play only accepts an Android App Bundle (`.aab`), not an APK.
 refuses either if the signer differs from the pinned release key. Upload
 `dist/vX.Y.Z/my-little-crm-X.Y.Z+N.aab` in Play Console by hand; the
 click-by-click steps are in part 6 of
-`~/Developer/flutter-release-kit/docs/RELEASING.md`. The automated `release`
+`~/Developer/flutter-release-kit/doc/RELEASING.md`. The automated `release`
 workflow (section 4a) doesn't build the bundle.
 
 - **Version code:** Play rejects a bundle whose build number (after `+` in

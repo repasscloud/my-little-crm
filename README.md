@@ -80,7 +80,7 @@ git push origin main v1.2.0
 ```
 
 See the [release guide](docs/ANDROID-RELEASE.md) and
-`~/Developer/flutter-release-kit/docs/RELEASING.md`.
+`~/Developer/flutter-release-kit/doc/RELEASING.md`.
 
 ## Stage 1 workflow
 

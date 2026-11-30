@@ -1,5 +1,5 @@
 # release.yaml – read by `frk` (flutter-release-kit). No secrets in here.
-# How to build, deploy and release: ~/Developer/flutter-release-kit/docs/RELEASING.md
+# How to build, deploy and release: ~/Developer/flutter-release-kit/doc/RELEASING.md
 app: my-little-crm
 branch: main
 changelog: required             # needs "## [X.Y.Z] - YYYY-MM-DD" in CHANGELOG.md

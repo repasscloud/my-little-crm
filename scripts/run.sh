@@ -5,6 +5,6 @@
 #   scripts/run.sh "<target>" --release extra args go to frk run (--release, --profile)
 set -euo pipefail
 frk=$(command -v frk || print -r -- "$HOME/.pub-cache/bin/frk")
-[[ -x $frk ]] || { print -u2 "frk is not installed: see ~/Developer/flutter-release-kit/docs/RELEASING.md part 2"; exit 1; }
+[[ -x $frk ]] || { print -u2 "frk is not installed: see ~/Developer/flutter-release-kit/doc/RELEASING.md part 2"; exit 1; }
 cd "${0:A:h}/.."
 exec "$frk" run "$@"
