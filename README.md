@@ -68,8 +68,19 @@ git commit --allow-empty -m release && git push origin main
 ```
 
 GitHub Actions builds all three platforms and creates release `v<version>`.
-`scripts/release.sh` still builds the signed APK locally. See
-[release guide](docs/ANDROID-RELEASE.md).
+
+**To release locally** (signed APK + Google Play AAB), use `frk` from
+flutter-release-kit. It's the same tool and the same steps as in every other
+app:
+
+```sh
+frk release v1.2.0 android --dry-run   # rehearse
+frk release v1.2.0 android             # dist/v1.2.0/, release commit + tag
+git push origin main v1.2.0
+```
+
+See the [release guide](docs/ANDROID-RELEASE.md) and
+`~/Developer/flutter-release-kit/docs/RELEASING.md`.
 
 ## Stage 1 workflow
 

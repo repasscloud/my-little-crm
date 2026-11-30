@@ -3,7 +3,10 @@
 How to sign, build and publish the My Little CRM Android APK so users can
 download and install it directly (sideloading).
 
-**Quick version:** bump `pubspec.yaml`, add a `CHANGELOG.md` section, commit and
+**Quick version (local):** add a `CHANGELOG.md` section, commit, then run
+`frk release vX.Y.Z android` (section 4) and `git push origin main vX.Y.Z`.
+
+**Quick version (CI):** bump `pubspec.yaml`, add a `CHANGELOG.md` section, commit and
 push, then push a commit whose whole message is `release` to `main`. GitHub
 Actions builds Android, macOS and Windows and publishes the release (see
 [Automated release](#4a-automated-release-all-platforms)). Everything else here
@@ -38,8 +41,9 @@ unset KS_PASS
 > installs an update over an existing app if both are signed with the same key.
 > Users would have to uninstall, and an uninstall deletes their local data.
 
-`.gitignore` (`android/.gitignore`) already excludes `*.jks`, `*.keystore` and
-`key.properties`. Never commit either file.
+`.gitignore` (`android/.gitignore`) excludes `*.jks`, `*.keystore` and
+`key.properties`. The keystore lives outside the repo anyway, and the
+passwords now live in `~/.config/flutter-release/my-little-crm/` (section 2).
 
 To check the key:
 
@@ -47,89 +51,101 @@ To check the key:
 keytool -list -v -keystore ~/.android-keys/mylittlecrm-release.jks
 ```
 
-## 2. Create `android/key.properties` (git-ignored)
+## 2. Signing settings (outside the repo)
+
+Local releases use `frk` from
+[flutter-release-kit](../../flutter-release-kit/docs/RELEASING.md), the same
+tool and layout as every other app. The full step-by-step guide is
+`~/Developer/flutter-release-kit/docs/RELEASING.md`. Settings are in
+[`release.yaml`](../release.yaml).
+
+The signing values live in
+`~/.config/flutter-release/my-little-crm/android-signing.env`:
+- the file is mode 600 and its folder is 700;
+- it is never inside the repository;
+- it replaces the old `android/key.properties`.
 
 ```properties
-storePassword=<keystore password>
-keyPassword=<same keystore password>
-keyAlias=mylittlecrm
-storeFile=/Users/danijeljw/.android-keys/mylittlecrm-release.jks
+ANDROID_KEYSTORE=/Users/danijeljw/.android-keys/mylittlecrm-release.jks
+ANDROID_STORE_PASSWORD=<keystore password>
+ANDROID_KEY_ALIAS=mylittlecrm
+ANDROID_KEY_PASSWORD=<same keystore password>
 ```
 
-- A PKCS12 keystore has a single password, so `storePassword` and
-  `keyPassword` are the same value.
-- `storeFile` must be an absolute path. Gradle does not expand `~`.
+- A PKCS12 keystore has a single password, so the store password and the key
+  password are the same value.
+- Run `frk doctor --fix` to check that the key opens, that it matches the
+  certificate pinned in `release.yaml` (`upload_cert_sha256`), and that both
+  files are private.
 
-## 3. Debug vs release signing (already set up)
+## 3. Debug vs release signing
 
-Release signing is **opt-in**. `android/app/build.gradle.kts` only uses the
-release key when the build runs with `MLC_RELEASE_SIGNING=1`, and only
-`scripts/release.sh` sets that. Every other build uses the debug key:
+Release signing is **opt-in**. `android/app/build.gradle.kts` uses the release
+key only when the build runs with `FRK_RELEASE_SIGNING=1` and the
+`FRK_ANDROID_*` values. `frk release` sets them locally; the CI workflows set
+them from repository secrets. Every other build uses the debug key:
 
 | How you build | Signed with |
 |---|---|
-| `scripts/run.sh <device>` / `.\scripts\run.ps1 <device>` | debug key |
-| `scripts/run.sh <device> --release` / `flutter run --release` | debug key |
-| `flutter build apk` (any mode) | debug key |
-| **`scripts/release.sh`** | **release key** (verified) |
+| `frk run <device>` / `scripts/run.sh <device>` | debug key |
+| `frk build android` / `frk build --deploy <device>` | debug key |
+| `flutter run --release`, `flutter build apk` | debug key |
+| **`frk release vX.Y.Z android`** | **release key** (verified) |
+| CI `release.yml` / `android-apk.yml` | release key (from secrets) |
 
-Day-to-day development and the run scripts work exactly as before. The release
-key is only used when you deliberately cut a release. If
-`MLC_RELEASE_SIGNING=1` is set but `android/key.properties` is missing or
-incomplete, the build fails instead of silently using the debug key.
-
-The signing setup lives **inside the single existing `android { }` block**.
-Don't add a second `android { }` block: Gradle applies both, and whichever comes
-last wins.
+If `FRK_RELEASE_SIGNING=1` is set but a value is missing, the build fails
+instead of silently using the debug key.
 
 > **Debug and release builds can't replace each other on one device.** They're
 > signed with different keys, so Android won't install one over the other. If
-> you install a published release on your phone, a later `scripts/run.sh` on
-> that phone makes Flutter uninstall it first, **which deletes the app's data**.
+> you install a published release on your phone, a later `frk run` on that
+> phone makes Flutter uninstall it first, **which deletes the app's data**.
 > Use an emulator or a separate device for development, or uninstall
 > deliberately.
 
-## 4. Build and publish with `scripts/release.sh`
+## 4. Build a local release with `frk release`
 
 Before each release:
 
-1. Bump the version in `pubspec.yaml`. The build number after `+` must go up
-   every release (`1.0.0+15` → `1.0.1+16`); Android won't install an update
-   whose build number is lower than or equal to the installed one.
-2. Add a `## [x.y.z] - YYYY-MM-DD` section to [`CHANGELOG.md`](../CHANGELOG.md).
-3. Commit and push.
+1. Add a `## [x.y.z] - YYYY-MM-DD` section to [`CHANGELOG.md`](../CHANGELOG.md).
+   It's required for this app.
+2. Commit and push.
 
 Then:
 
 ```bash
-scripts/release.sh                     # build + verify only, nothing published
-scripts/release.sh --publish           # build, verify, create GitHub release v<version>
-scripts/release.sh --publish --draft   # same, as a draft to review on GitHub first
+frk release v1.2.0 android --dry-run   # rehearse: every check, nothing changed
+frk release v1.2.0 android             # signed APK + AAB into dist/v1.2.0/
+git push origin main v1.2.0            # frk never pushes
 ```
 
-The script:
+`frk release`:
 
-1. Reads the version from `pubspec.yaml`.
-2. With `--publish`, checks *before* the slow build that `gh` is logged in,
-   `CHANGELOG.md` has a section for the version, tag `v<version>` doesn't exist
-   yet, there are no uncommitted changes, and `HEAD` is pushed.
-3. Builds with `MLC_RELEASE_SIGNING=1 flutter build apk --release`: one
-   universal APK that works on any phone.
-4. Runs `apksigner verify` and **stops if the APK is signed with the debug key**.
-5. Writes to `dist/` (git-ignored): `my-little-crm-<version>.apk`, its
-   `.sha256` checksum, and `-notes.md` taken from `CHANGELOG.md`.
-6. With `--publish`, runs `gh release create v<version>` on the current commit
-   with the APK, checksum and notes.
+1. Requires a clean `main`.
+2. Fetches tags and refuses a version that isn't higher than the last `vX.Y.Z`.
+3. Requires the CHANGELOG section.
+4. Opens the release key before the slow build.
+5. Runs `flutter analyze` and `flutter test`.
+6. Commits `version: X.Y.Z+N`, with the build number raised automatically.
+7. Builds the AAB and the APK.
+8. Rejects either if it's debug-signed, if its signer isn't the pinned release
+   key, or if it isn't `com.repasscloud.mylittlecrm`.
+9. Writes `dist/vX.Y.Z/my-little-crm-X.Y.Z+N.aab` and `.apk`, plus
+   `SHA256SUMS` and `release-record.txt`.
+10. Tags `vX.Y.Z`. On any failure it undoes the commit and creates no tag.
+
+To publish the APK on GitHub from your Mac:
+
+```bash
+gh release create v1.2.0 dist/v1.2.0/my-little-crm-1.2.0+*.apk dist/v1.2.0/SHA256SUMS \
+  --title "My Little CRM 1.2.0" \
+  --notes-file <(awk '/^## \[1.2.0\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)
+```
 
 The release certificate is
 `CN=RePass Cloud Pty Ltd, OU=Android OS, O=mylittlecrm, L=Sydney, ST=NSW, C=AU`.
 Its SHA-256 fingerprint is
 `E1:C8:1A:B9:B5:60:BF:9B:50:7B:B1:1A:AC:44:BB:27:E5:C0:FD:24:76:B3:8A:B6:1E:2F:C3:69:D4:E4:43:5A`.
-To check an APK by hand:
-
-```bash
-~/Library/Android/sdk/build-tools/<version>/apksigner verify --print-certs dist/my-little-crm-<version>.apk
-```
 
 ## 4a. Automated release (all platforms)
 
@@ -198,25 +214,19 @@ gh secret set ANDROID_KEYSTORE_PASSWORD   # prompts for the value
 gh secret set ANDROID_KEY_ALIAS --body mylittlecrm
 ```
 
-The workflow writes the keystore and `android/key.properties` to the runner,
-builds with `MLC_RELEASE_SIGNING=1`, then deletes both.
+The workflow writes the keystore to the runner, builds with
+`FRK_RELEASE_SIGNING=1` and the `FRK_ANDROID_*` values from these secrets, then
+deletes the keystore.
 
 ## 5. Google Play (app bundle)
 
-Google Play only accepts an Android App Bundle (`.aab`), not an APK. Build it
-alongside the APK with:
-
-```bash
-scripts/release.sh --aab                 # APK + AAB into dist/, nothing published
-scripts/release.sh --aab --publish       # same, and publish the APK to GitHub
-```
-
-The script release-signs the bundle and **stops if its signing certificate
-isn't the same as the APK's**, so the bundle can't end up debug-signed. It writes
-`dist/my-little-crm-<version>.aab` and a `.sha256` checksum. The `.aab` is never
-attached to the GitHub release, because phones can't install it. Upload it in
-Play Console by hand. The automated `release` workflow (section 4a) doesn't
-build the bundle either, so run this locally.
+Google Play only accepts an Android App Bundle (`.aab`), not an APK.
+`frk release vX.Y.Z android` always builds both, signed with the same key. It
+refuses either if the signer differs from the pinned release key. Upload
+`dist/vX.Y.Z/my-little-crm-X.Y.Z+N.aab` in Play Console by hand; the
+click-by-click steps are in part 6 of
+`~/Developer/flutter-release-kit/docs/RELEASING.md`. The automated `release`
+workflow (section 4a) doesn't build the bundle.
 
 - **Version code:** Play rejects a bundle whose build number (after `+` in
   `pubspec.yaml`) it has already received. Bump it for every upload, including
@@ -237,9 +247,9 @@ build the bundle either, so run this locally.
 
 | Option | Effort | Notes |
 |---|---|---|
-| **GitHub Releases** (recommended) | Lowest | `scripts/release.sh --publish` does it. Free, gives a permanent download link, and works with **Obtainium**, an app that auto-updates sideloaded APKs from GitHub Releases. The repo must be public, or the release assets need to be hosted somewhere public. |
+| **GitHub Releases** (recommended) | Lowest | `gh release create` after `frk release` (section 4), or the CI release. Free, gives a permanent download link, and works with **Obtainium**, an app that auto-updates sideloaded APKs from GitHub Releases. The repo must be public, or the release assets need to be hosted somewhere public. |
 | Cloudflare R2 or Pages | Low–medium | Upload the files from `dist/`. Gives you a custom domain such as `download.example.com/mylittlecrm.apk` and a landing page. Serve the file with `Content-Type: application/vnd.android.package-archive`. |
-| Google Play | Highest | Needs a US$25 one-off developer account and an **AAB** (`scripts/release.sh --aab`, see section 5) instead of an APK. New personal accounts must run a closed test with 12+ testers for 14 days. Updates and trust are handled for you. |
+| Google Play | Highest | Needs a US$25 one-off developer account and an **AAB** (`frk release vX.Y.Z android`, see section 5) instead of an APK. New personal accounts must run a closed test with 12+ testers for 14 days. Updates and trust are handled for you. |
 | F-Droid | Medium | Fits an offline, privacy-focused app, but F-Droid builds from your source under its own rules. |
 
 ## What users do to install
@@ -255,10 +265,10 @@ release, or use Obtainium to track the GitHub Releases page.
 
 ## Release checklist
 
-- [ ] `pubspec.yaml` version and build number bumped
-- [ ] `CHANGELOG.md` has a section for the new version
-- [ ] Changes committed and pushed
-- [ ] `scripts/release.sh` succeeded (signer is the release certificate)
-- [ ] `scripts/release.sh --publish` created the GitHub release
-- [ ] For Google Play: `scripts/release.sh --aab` built `dist/*.aab`, which is uploaded in Play Console
+- [ ] `CHANGELOG.md` has a section for the new version, committed on `main`
+- [ ] `frk release vX.Y.Z android --dry-run` passes
+- [ ] `frk release vX.Y.Z android` succeeded (signer is the release certificate)
+- [ ] `git push origin main vX.Y.Z`
+- [ ] For GitHub: `gh release create` with the APK and `SHA256SUMS`
+- [ ] For Google Play: `dist/vX.Y.Z/*.aab` uploaded in Play Console
 - [ ] Installed over the previous release on a real device (data preserved)

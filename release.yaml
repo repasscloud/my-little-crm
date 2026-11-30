@@ -1,0 +1,20 @@
+# release.yaml – read by `frk` (flutter-release-kit). No secrets in here.
+# How to build, deploy and release: ~/Developer/flutter-release-kit/docs/RELEASING.md
+app: my-little-crm
+branch: main
+changelog: required             # needs "## [X.Y.Z] - YYYY-MM-DD" in CHANGELOG.md
+checks: [analyze, test]
+targets: [android, ios, macos, windows, linux, web]
+
+android:
+  application_id: com.repasscloud.mylittlecrm
+  # aab for Google Play, apk for GitHub Releases / sideloading. Both are signed
+  # with the same key, so users can move between them without losing data.
+  release_artifacts: [aab, apk]
+  secrets: my-little-crm        # ~/.config/flutter-release/my-little-crm/android-signing.env
+  upload_cert_sha256: E1:C8:1A:B9:B5:60:BF:9B:50:7B:B1:1A:AC:44:BB:27:E5:C0:FD:24:76:B3:8A:B6:1E:2F:C3:69:D4:E4:43:5A
+
+# The browser build is the in-memory demo (docs/WEB-DEMO.md).
+web:
+  pre: [scripts/web-demo.sh, setup]
+  build_args: [--wasm, --dart-define=DEMO_MODE=true]
