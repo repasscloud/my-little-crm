@@ -22,7 +22,7 @@ class CrmService {
   /// A service over linked in-memory repositories (tests and previews).
   factory CrmService.inMemory({Clock clock = const SystemClock()}) {
     final interactions = MemoryInteractionRepository();
-    final parties = MemoryPartyRepository(interactions);
+    final parties = MemoryPartyRepository(interactions, clock);
     interactions.parties = parties;
     return CrmService(
       parties: parties,
@@ -47,11 +47,15 @@ class CrmService {
     if (command.partyName.trim().isEmpty || command.summary.trim().isEmpty) {
       throw ArgumentError('Party name and summary are required');
     }
-    final party = await parties.findOrCreate(command.partyName.trim());
     final now = clock.now();
-    final saved = await interactions.save(
-      Interaction(
-        id: const Uuid().v4(),
+    final id = const Uuid().v4();
+    // Party and interaction are written together (#74): a failed save never
+    // leaves a new, empty party behind.
+    final saved = await interactions.saveWithParty(
+      command.partyName.trim(),
+      partyCreatedAt: now,
+      (party) => Interaction(
+        id: id,
         partyId: party.id,
         summary: command.summary.trim(),
         timestamp: command.timestamp ?? now,
@@ -84,24 +88,27 @@ class CrmService {
     }
     final original = await interactions.get(command.interaction.id);
     if (original == null) throw StateError('Interaction no longer exists');
-    final partyId = target == null
-        ? original.partyId
-        : (await parties.findOrCreate(target)).id;
     final draft = command.interaction;
-    final saved = await interactions.save(
-      Interaction(
-        id: original.id,
-        partyId: partyId,
-        createdAt: original.createdAt,
-        timestamp: draft.timestamp,
-        summary: command.summary.trim(),
-        method: draft.method,
-        contactName: _optional(draft.contactName),
-        referenceNumbers: _references(draft.referenceNumbers),
-        commitment: _optional(draft.commitment),
-        followUp: draft.followUp,
-      ),
+    Interaction updated(PartyId partyId) => Interaction(
+      id: original.id,
+      partyId: partyId,
+      createdAt: original.createdAt,
+      timestamp: draft.timestamp,
+      summary: command.summary.trim(),
+      method: draft.method,
+      contactName: _optional(draft.contactName),
+      referenceNumbers: _references(draft.referenceNumbers),
+      commitment: _optional(draft.commitment),
+      followUp: draft.followUp,
     );
+    // A move resolves the target party in the same transaction (#74).
+    final saved = target == null
+        ? await interactions.save(updated(original.partyId))
+        : await interactions.saveWithParty(
+            target,
+            partyCreatedAt: clock.now(),
+            (party) => updated(party.id),
+          );
     _changed();
     return saved;
   }
@@ -162,13 +169,11 @@ class CrmService {
       .toList(growable: false);
 
   Future<Interaction?> getInteraction(InteractionId id) => interactions.get(id);
+
+  /// Completes an open follow-up in one write, so a concurrent edit to the
+  /// record is not overwritten by a stale copy (#74).
   Future<void> completeFollowUp(InteractionId id) async {
-    final item = await interactions.get(id);
-    if (item?.followUp == null) return;
-    await interactions.save(
-      item!.copyWith(followUp: item.followUp!.complete()),
-    );
-    _changed();
+    if (await interactions.completeFollowUp(id)) _changed();
   }
 
   Future<List<Interaction>> searchInteractions(String query) =>
@@ -190,11 +195,16 @@ class CrmService {
         .length;
   }
 
-  Future<LedgerSnapshot> snapshot() async => LedgerSnapshot(
-    generatedAt: clock.now(),
-    parties: await parties.list(),
-    interactions: await interactions.all(),
-  );
+  /// A consistent copy of the whole ledger, read in one transaction (#74).
+  /// Exports format and save this copy only after the read has finished.
+  Future<LedgerSnapshot> snapshot() async {
+    final (parties, items) = await interactions.snapshot();
+    return LedgerSnapshot(
+      generatedAt: clock.now(),
+      parties: parties,
+      interactions: items,
+    );
+  }
 
   /// Loads a full-ledger export into an empty database, atomically. Refuses
   /// to merge into existing records. The ledger is validated here as well as
@@ -203,7 +213,9 @@ class CrmService {
   Future<void> importLedger(LedgerSnapshot ledger) async {
     validateLedger(parties: ledger.parties, interactions: ledger.interactions);
     await interactions.importAll(
-      parties: ledger.parties,
+      // Missing party dates (older v1 files) come from their interactions,
+      // else the import time (#76).
+      parties: withPartyDates(ledger.parties, ledger.interactions, clock.now()),
       interactions: ledger.interactions,
     );
     _changed();

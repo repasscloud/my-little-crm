@@ -270,6 +270,108 @@ void main() {
         });
       });
 
+      group('atomic writes (#74, #76)', () {
+        test('save with party reuses a folded match or creates one', () async {
+          final r = await open();
+          final at = DateTime.utc(2024, 1, 2);
+          final first = await r.items.saveWithParty(
+            ' Énergie ',
+            (party) => _item('1', party.id),
+            partyCreatedAt: at,
+          );
+          final party = (await r.parties.get(first.partyId))!;
+          expect(party.name, 'Énergie');
+          expect(party.createdAt, at);
+          final second = await r.items.saveWithParty(
+            'éNERGIE',
+            (party) => _item('2', party.id),
+            partyCreatedAt: DateTime.utc(2030),
+          );
+          expect(second.partyId, first.partyId);
+          expect((await r.parties.list()).single.createdAt, at);
+        });
+
+        test('a failing build keeps no new party', () async {
+          final r = await open();
+          await expectLater(
+            r.items.saveWithParty(
+              'Ghost',
+              (_) => throw StateError('no'),
+              partyCreatedAt: DateTime.utc(2024),
+            ),
+            throwsStateError,
+          );
+          expect(await r.parties.list(), isEmpty);
+        });
+
+        test('saving again keeps the original createdAt', () async {
+          final r = await open();
+          final p = await r.parties.findOrCreate('P');
+          await r.items.save(_item('a', p.id));
+          await r.items.save(
+            _item(
+              'a',
+              p.id,
+              summary: 'Edited',
+            ).copyWith(createdAt: DateTime.utc(2099)),
+          );
+          final saved = (await r.items.get('a'))!;
+          expect(saved.summary, 'Edited');
+          expect(saved.createdAt, DateTime.utc(2026, 1, 1));
+        });
+
+        test('an interaction needs an existing party', () async {
+          final r = await open();
+          await expectLater(
+            r.items.save(_item('x', 'nobody')),
+            throwsA(anything),
+          );
+          expect(await r.items.count(), 0);
+        });
+
+        test('completing a follow-up only once', () async {
+          final r = await open();
+          final p = await r.parties.findOrCreate('P');
+          await r.items.save(
+            _item(
+              'f',
+              p.id,
+            ).copyWith(followUp: FollowUp(dueAt: DateTime.utc(2027))),
+          );
+          expect(await r.items.completeFollowUp('f'), isTrue);
+          expect(await r.items.completeFollowUp('f'), isFalse);
+          expect(await r.items.completeFollowUp('missing'), isFalse);
+          expect(
+            (await r.items.get('f'))!.followUp!.status,
+            FollowUpStatus.completed,
+          );
+        });
+
+        test(
+          'snapshot holds parties with dates and full interactions',
+          () async {
+            final r = await open();
+            await r.items.importAll(
+              parties: [
+                Party(id: 'b', name: 'beta', createdAt: DateTime.utc(2020)),
+                Party(id: 'a', name: 'Alpha', createdAt: DateTime.utc(2021)),
+              ],
+              interactions: [
+                _item('2', 'a', refs: ['R-2'], at: DateTime.utc(2026, 2)),
+                _item('1', 'b', refs: ['R-1'], at: DateTime.utc(2026, 1)),
+              ],
+            );
+            final (parties, items) = await r.items.snapshot();
+            expect(parties.map((p) => (p.id, p.createdAt)), [
+              ('a', DateTime.utc(2021)),
+              ('b', DateTime.utc(2020)),
+            ]);
+            expect(items.map((i) => i.id), ['1', '2']);
+            expect(items.map((i) => i.referenceNumbers.single), ['R-1', 'R-2']);
+          },
+        );
+      });
+
       test('merge and delete cascade to interactions', () async {
         final r = await open();
         final a = await r.parties.findOrCreate('A');

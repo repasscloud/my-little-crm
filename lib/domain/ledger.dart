@@ -25,7 +25,14 @@ class LedgerSnapshot {
     'encrypted': false,
     'generatedAt': generatedAt.toUtc().toIso8601String(),
     'parties': [
-      for (final p in parties) {'id': p.id, 'name': p.name},
+      for (final p in parties)
+        {
+          'id': p.id,
+          'name': p.name,
+          // Optional (#76): older readers ignore it; older files lack it.
+          if (p.createdAt != null)
+            'createdAt': p.createdAt!.toUtc().toIso8601String(),
+        },
     ],
     'interactions': [for (final i in interactions) interactionToJson(i)],
   });
@@ -104,6 +111,9 @@ class LedgerSnapshot {
   static Party _partyFromJson(Map<String, Object?> json, String where) => Party(
     id: _field<String>(json, 'id', where),
     name: _field<String>(json, 'name', where),
+    createdAt: json['createdAt'] == null
+        ? null
+        : _date(json['createdAt'], 'the "createdAt" of $where'),
   );
 
   static Interaction interactionFromJson(
@@ -160,6 +170,29 @@ class LedgerSnapshot {
             'status': i.followUp!.status.name,
           },
   };
+}
+
+/// Fills in a missing [Party.createdAt] (#76) for import: the earliest
+/// `createdAt` among the party's interactions, otherwise [importedAt].
+List<Party> withPartyDates(
+  List<Party> parties,
+  List<Interaction> interactions,
+  DateTime importedAt,
+) {
+  if (parties.every((p) => p.createdAt != null)) return parties;
+  final earliest = <PartyId, DateTime>{};
+  for (final item in interactions) {
+    final known = earliest[item.partyId];
+    if (known == null || item.createdAt.isBefore(known)) {
+      earliest[item.partyId] = item.createdAt;
+    }
+  }
+  return [
+    for (final p in parties)
+      p.createdAt != null
+          ? p
+          : p.copyWith(createdAt: earliest[p.id] ?? importedAt),
+  ];
 }
 
 /// Checks the integrity a ledger needs before it is imported, so a bad file is

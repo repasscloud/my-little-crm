@@ -1,10 +1,20 @@
+import 'package:uuid/uuid.dart';
+
+import '../../core/clock.dart';
+import '../../domain/ledger.dart';
 import '../../domain/models.dart';
 import '../../domain/repositories.dart';
 import 'app_database.dart';
 
 class LocalInteractionRepository implements InteractionRepository {
-  LocalInteractionRepository(this._database);
+  LocalInteractionRepository(
+    this._database, {
+    this.clock = const SystemClock(),
+  });
   final AppDatabase _database;
+
+  /// The import time for parties without a `createdAt` (#76).
+  final Clock clock;
   @override
   Future<Interaction?> get(InteractionId id) => _database.getInteraction(id);
   @override
@@ -40,5 +50,29 @@ class LocalInteractionRepository implements InteractionRepository {
   Future<void> importAll({
     required List<Party> parties,
     required List<Interaction> interactions,
-  }) => _database.importLedger(parties: parties, interactions: interactions);
+  }) => _database.importLedger(
+    parties: withPartyDates(parties, interactions, clock.now()),
+    interactions: interactions,
+  );
+
+  @override
+  Future<Interaction> saveWithParty(
+    String partyName,
+    Interaction Function(Party party) build, {
+    required DateTime partyCreatedAt,
+  }) => _database.saveWithParty(
+    Party(
+      id: const Uuid().v4(),
+      name: partyName.trim(),
+      createdAt: partyCreatedAt,
+    ),
+    build,
+  );
+
+  @override
+  Future<bool> completeFollowUp(InteractionId id) =>
+      _database.completeFollowUp(id);
+
+  @override
+  Future<(List<Party>, List<Interaction>)> snapshot() => _database.snapshot();
 }

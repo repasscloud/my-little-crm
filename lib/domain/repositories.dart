@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 
+import '../core/clock.dart';
 import 'ledger.dart';
 import 'models.dart';
 
@@ -49,6 +50,26 @@ abstract interface class InteractionRepository {
   /// Every interaction, oldest first (used by full-ledger export).
   Future<List<Interaction>> all();
   Future<void> delete(InteractionId id);
+
+  /// Finds the party named [partyName] (Unicode-folded), or creates it with
+  /// [partyCreatedAt], and saves the interaction [build] returns for that
+  /// party, as one atomic operation (#74). If anything fails, no record
+  /// changes and no new party is kept. A saved interaction that already
+  /// exists keeps its original `createdAt`.
+  Future<Interaction> saveWithParty(
+    String partyName,
+    Interaction Function(Party party) build, {
+    required DateTime partyCreatedAt,
+  });
+
+  /// Marks the open follow-up of [id] completed, changing nothing else.
+  /// Returns false when there is no open follow-up to complete.
+  Future<bool> completeFollowUp(InteractionId id);
+
+  /// Every party (by name) and interaction (oldest first, with references)
+  /// as one consistent view, finished before the caller formats or saves it
+  /// (#74).
+  Future<(List<Party>, List<Interaction>)> snapshot();
 }
 
 /// In-memory repositories for tests and previews. They follow the SQLite
@@ -56,14 +77,29 @@ abstract interface class InteractionRepository {
 /// test/data/repository_contract_test.dart, #78).
 class MemoryPartyRepository implements PartyRepository {
   /// Link [interactions] so that [merge] and [delete] cascade like SQLite.
-  MemoryPartyRepository([this._interactions]);
+  /// [clock] stamps new parties' `createdAt` (#76).
+  MemoryPartyRepository([
+    this._interactions,
+    this._clock = const SystemClock(),
+  ]);
   final MemoryInteractionRepository? _interactions;
+  final Clock _clock;
   final Map<PartyId, Party> _items = {};
 
   /// Like SQLite: a Unicode-folded match, preferring the exact spelling and
   /// then the smallest ID; otherwise a new party with a generated ID.
   @override
   Future<Party> findOrCreate(String name) async {
+    final (party, _) = _resolve(name, _clock.now());
+    return _items[party.id] = party;
+  }
+
+  void _require(PartyId id) {
+    if (!_items.containsKey(id)) throw StateError('Party no longer exists');
+  }
+
+  /// The existing party for [name], or a new (not yet stored) one.
+  (Party, bool isNew) _resolve(String name, DateTime createdAt) {
     final normalized = name.trim();
     final matches =
         _items.values
@@ -75,9 +111,11 @@ class MemoryPartyRepository implements PartyRepository {
             );
             return exact != 0 ? exact : a.id.compareTo(b.id);
           });
-    if (matches.isNotEmpty) return matches.first;
-    final party = Party(id: const Uuid().v4(), name: normalized);
-    return _items[party.id] = party;
+    if (matches.isNotEmpty) return (matches.first, false);
+    return (
+      Party(id: const Uuid().v4(), name: normalized, createdAt: createdAt),
+      true,
+    );
   }
 
   @override
@@ -85,7 +123,9 @@ class MemoryPartyRepository implements PartyRepository {
 
   /// Ordered like SQLite's `name COLLATE NOCASE` (ASCII-only case folding).
   @override
-  Future<List<Party>> list() async =>
+  Future<List<Party>> list() async => _sorted();
+
+  List<Party> _sorted() =>
       _items.values.toList()
         ..sort((a, b) => _asciiFold(a.name).compareTo(_asciiFold(b.name)));
 
@@ -103,7 +143,9 @@ class MemoryPartyRepository implements PartyRepository {
         .where((p) => p.name.toLowerCase() == party.name.toLowerCase())
         .firstOrNull;
     if (clash != null) throw PartyNameConflict(clash);
-    return _items[party.id] = party;
+    return _items[party.id] = party.createdAt == null
+        ? party.copyWith(createdAt: _clock.now())
+        : party;
   }
 
   @override
@@ -116,7 +158,7 @@ class MemoryPartyRepository implements PartyRepository {
         )
         .firstOrNull;
     if (clash != null) throw PartyNameConflict(clash);
-    return _items[id] = Party(id: current.id, name: trimmed);
+    return _items[id] = current.copyWith(name: trimmed);
   }
 
   @override
@@ -141,13 +183,29 @@ class MemoryInteractionRepository implements InteractionRepository {
   final Map<InteractionId, Interaction> _items = {};
   @override
   Future<Interaction?> get(InteractionId id) async => _items[id];
+
+  /// Like SQLite: an existing record keeps its original `createdAt`, and the
+  /// party must exist when a party store is linked (the foreign key).
   @override
-  Future<Interaction> save(Interaction value) async => _items[value.id] = value;
+  Future<Interaction> save(Interaction value) async => _put(value);
   @override
   Future<void> saveAll(List<Interaction> values) async {
-    for (final value in values) {
-      _items[value.id] = value;
+    final store = parties;
+    if (store is MemoryPartyRepository) {
+      for (final value in values) {
+        store._require(value.partyId);
+      }
     }
+    values.forEach(_put);
+  }
+
+  Interaction _put(Interaction value) {
+    final store = parties;
+    if (store is MemoryPartyRepository) store._require(value.partyId);
+    final existing = _items[value.id];
+    return _items[value.id] = existing == null
+        ? value
+        : value.copyWith(createdAt: existing.createdAt);
   }
 
   /// Matches summary, party name, contact name and references like SQLite,
@@ -241,8 +299,61 @@ class MemoryInteractionRepository implements InteractionRepository {
   @override
   Future<int> count() async => _items.length;
   @override
-  Future<List<Interaction>> all() async =>
+  Future<List<Interaction>> all() async => _oldestFirst();
+
+  List<Interaction> _oldestFirst() =>
       _items.values.toList()..sort((a, b) => -_newestFirst(a, b));
+
+  @override
+  Future<Interaction> saveWithParty(
+    String partyName,
+    Interaction Function(Party party) build, {
+    required DateTime partyCreatedAt,
+  }) async {
+    final store = parties;
+    if (store is! MemoryPartyRepository) {
+      // Not atomic: only for tests that pair memory interactions with some
+      // other party store.
+      final party =
+          await store?.findOrCreate(partyName) ??
+          (throw StateError('Link a party repository to save'));
+      return save(build(party));
+    }
+    final (party, isNew) = store._resolve(partyName, partyCreatedAt);
+    // Store the party first so a concurrent save of the same name finds it,
+    // and take it back out if this save fails and nothing else uses it.
+    if (isNew) store._items[party.id] = party;
+    try {
+      return await save(build(party));
+    } catch (_) {
+      if (isNew && !_items.values.any((i) => i.partyId == party.id)) {
+        store._items.remove(party.id);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> completeFollowUp(InteractionId id) async {
+    final item = _items[id];
+    final followUp = item?.followUp;
+    if (followUp == null || followUp.status != FollowUpStatus.open) {
+      return false;
+    }
+    await save(item!.copyWith(followUp: followUp.complete()));
+    return true;
+  }
+
+  /// Copied in one synchronous step, so nothing can change in between.
+  @override
+  Future<(List<Party>, List<Interaction>)> snapshot() async {
+    final store = parties;
+    if (store is MemoryPartyRepository) {
+      return (store._sorted(), _oldestFirst());
+    }
+    return (await store?.list() ?? const <Party>[], _oldestFirst());
+  }
+
   @override
   Future<void> delete(InteractionId id) async => _items.remove(id);
 
@@ -259,7 +370,10 @@ class MemoryInteractionRepository implements InteractionRepository {
     // SQLite's constraints and the single transaction make a bad ledger keep
     // nothing; check everything up front for the same all-or-nothing result.
     validateLedger(parties: parties, interactions: interactions);
-    for (final party in parties) {
+    final now = store is MemoryPartyRepository
+        ? store._clock.now()
+        : DateTime.now().toUtc();
+    for (final party in withPartyDates(parties, interactions, now)) {
       await store.restore(party);
     }
     await saveAll(interactions);
