@@ -26,8 +26,10 @@ class PartyHistoryScreen extends StatefulWidget {
   /// An interaction to mark as selected (two-pane home list).
   final InteractionId? highlight;
 
-  /// Embedded only: called with the merge target after a merge, or null after
-  /// the party is deleted, so the host can change its selection.
+  /// Called with the merge target after a merge, or null after the party is
+  /// deleted, so the host can change its selection. When given, the host also
+  /// decides what happens to a pushed screen (the home shell, #64); otherwise
+  /// a pushed screen closes or replaces itself.
   final ValueChanged<Party?>? onPartyChanged;
   @override
   State<PartyHistoryScreen> createState() => _PartyHistoryScreenState();
@@ -85,7 +87,7 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   /// The party was merged away or deleted: show [next] or close.
   void _leave(Party? next) {
     _leaving = true;
-    if (widget.embedded) {
+    if (widget.embedded || widget.onPartyChanged != null) {
       widget.onPartyChanged?.call(next);
     } else if (next == null) {
       Navigator.of(context).maybePop();
