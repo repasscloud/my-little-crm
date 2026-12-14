@@ -33,15 +33,15 @@ dependencies:
 
   # Why each package is here, and which newer versions are held back on
   # purpose: docs/DEPENDENCIES.md.
-  sqflite_common_ffi: ^2.4.0
-  sqflite: ^2.4.6
+  sqflite_common_ffi: ^2.4.8
+  sqflite: ^2.4.7
   path_provider: ^2.1.6
-  uuid: ^4.6.0
+  uuid: ^4.7.0
   pdf: ^3.13.1
-  file_picker: ^13.3.3
+  file_picker: ^13.6.3
   intl: ^0.20.3
-  sqflite_common_ffi_web: ^1.2.2
-  sqflite_common: ^2.5.17
+  sqflite_common_ffi_web: ^1.3.2
+  sqflite_common: ^2.5.18+1
 
 dev_dependencies:
   flutter_test:
