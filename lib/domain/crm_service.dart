@@ -12,7 +12,12 @@ class CrmService {
     required this.parties,
     required this.interactions,
     required this.clock,
-  });
+  }) {
+    // In-memory interactions need the party store to show and search party
+    // names, as the SQLite join does (#78).
+    final items = interactions;
+    if (items is MemoryInteractionRepository) items.parties ??= parties;
+  }
 
   /// A service over linked in-memory repositories (tests and previews).
   factory CrmService.inMemory({Clock clock = const SystemClock()}) {
@@ -192,12 +197,11 @@ class CrmService {
   );
 
   /// Loads a full-ledger export into an empty database, atomically. Refuses
-  /// to merge into existing records.
+  /// to merge into existing records. The ledger is validated here as well as
+  /// in [LedgerSnapshot.fromJson], so a snapshot built in code gets the same
+  /// checks; any [FormatException] means nothing was written (#63, #77).
   Future<void> importLedger(LedgerSnapshot ledger) async {
-    final knownParties = {for (final p in ledger.parties) p.id};
-    if (ledger.interactions.any((i) => !knownParties.contains(i.partyId))) {
-      throw const FormatException('An interaction refers to a missing party');
-    }
+    validateLedger(parties: ledger.parties, interactions: ledger.interactions);
     await interactions.importAll(
       parties: ledger.parties,
       interactions: ledger.interactions,

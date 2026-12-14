@@ -282,6 +282,8 @@ class AppDatabase {
 
   /// Imports a whole ledger in one transaction. The emptiness check runs
   /// inside it too, so an interrupted or failed import leaves nothing behind.
+  /// Rows are plainly inserted, never replaced, so a repeated ID fails the
+  /// import instead of silently collapsing two records into one (#63).
   Future<void> importLedger({
     required List<Party> parties,
     required List<Interaction> interactions,
@@ -296,8 +298,17 @@ class AppDatabase {
     for (final party in parties) {
       await _insertParty(party, transaction);
     }
+    // The UNIQUE NOCASE constraint only folds ASCII; lookups fold Unicode via
+    // name_search, so "Ärzte" and "ärzte" must be refused here too (#77).
+    final clashes = await transaction.rawQuery(
+      'SELECT name_search FROM parties GROUP BY name_search '
+      'HAVING COUNT(*) > 1 LIMIT 1',
+    );
+    if (clashes.isNotEmpty) {
+      throw StateError('Two parties have the same name apart from case');
+    }
     for (final item in interactions) {
-      await _write(transaction, item);
+      await _insertInteraction(transaction, item);
     }
   });
 
@@ -310,51 +321,61 @@ class AppDatabase {
       });
 
   Future<Interaction> _write(Transaction transaction, Interaction input) async {
-    {
-      final existing = await transaction.query(
-        'interactions',
-        columns: ['created_at'],
-        where: 'id = ?',
-        whereArgs: [input.id],
-      );
-      final item = existing.isEmpty
-          ? input
-          : input.copyWith(
-              createdAt: DateTime.parse(
-                existing.single['created_at'] as String,
-              ),
-            );
-      await transaction.insert('interactions', {
-        'id': item.id,
-        'party_id': item.partyId,
-        'summary': item.summary,
-        'summary_search': item.summary.toLowerCase(),
-        'timestamp': _utc(item.timestamp),
-        'created_at': _utc(item.createdAt),
-        'method': item.method.name,
-        'contact_name': item.contactName,
-        'contact_name_search': item.contactName?.toLowerCase(),
-        'commitment': item.commitment,
-        'follow_up_due_at': item.followUp == null
-            ? null
-            : _utc(item.followUp!.dueAt),
-        'follow_up_status': item.followUp?.status.name,
-        'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await transaction.delete(
-        'interaction_references',
-        where: 'interaction_id = ?',
-        whereArgs: [item.id],
-      );
-      for (final reference in item.referenceNumbers) {
-        await transaction.insert('interaction_references', {
-          'interaction_id': item.id,
-          'value': reference,
-          'value_search': reference.toLowerCase(),
-        });
-      }
-      return item;
+    final existing = await transaction.query(
+      'interactions',
+      columns: ['created_at'],
+      where: 'id = ?',
+      whereArgs: [input.id],
+    );
+    final item = existing.isEmpty
+        ? input
+        : input.copyWith(
+            createdAt: DateTime.parse(existing.single['created_at'] as String),
+          );
+    await transaction.delete(
+      'interaction_references',
+      where: 'interaction_id = ?',
+      whereArgs: [item.id],
+    );
+    return _insertInteraction(
+      transaction,
+      item,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Inserts an interaction and its references. Without [conflictAlgorithm]
+  /// an existing ID (or a repeated reference) throws.
+  Future<Interaction> _insertInteraction(
+    Transaction transaction,
+    Interaction item, {
+    ConflictAlgorithm? conflictAlgorithm,
+  }) async {
+    await transaction.insert('interactions', {
+      'id': item.id,
+      'party_id': item.partyId,
+      'summary': item.summary,
+      'summary_search': item.summary.toLowerCase(),
+      'timestamp': _utc(item.timestamp),
+      'created_at': _utc(item.createdAt),
+      'method': item.method.name,
+      'contact_name': item.contactName,
+      'contact_name_search': item.contactName?.toLowerCase(),
+      'commitment': item.commitment,
+      'follow_up_due_at': item.followUp == null
+          ? null
+          : _utc(item.followUp!.dueAt),
+      'follow_up_status': item.followUp?.status.name,
+      'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+    }, conflictAlgorithm: conflictAlgorithm);
+    for (final reference in item.referenceNumbers) {
+      await transaction.insert('interaction_references', {
+        'interaction_id': item.id,
+        'value': reference,
+        'value_search': reference.toLowerCase(),
+      });
     }
+    return item;
   }
 
   Future<Interaction?> getInteraction(InteractionId id) async {
