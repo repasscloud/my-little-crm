@@ -219,12 +219,22 @@ No server or push service is involved. The code is in `lib/features/reminders/`.
   earliest reminder fires, which lets the next one in. The window moves only
   while the app is running. While it is closed, it moves at the next launch
   or resume, so with more than 60 future reminders, the ones past the cutoff
-  may not fire until the app is opened again.
+  may not fire until the app is opened again. Overdue reminders that are
+  still pending (see below) count toward iOS's 64, so the future window
+  shrinks until they are delivered.
 
 **How reminders stay in step with records.** `ReminderReconciler` compares the
 open follow-ups with the platform's pending notifications at startup, after
 every change, and when the app resumes. It schedules new reminders,
-reschedules changed ones and cancels completed, deleted or past ones.
+reschedules changed ones and cancels completed, deleted or rescheduled ones.
+
+- A pending reminder is never cancelled just because its time has passed.
+  Android schedules inexactly, so it may not have been delivered yet. It
+  stays until the platform delivers it (a delivered one-shot notification
+  leaves the pending list), unless its follow-up is completed, deleted or
+  moved to another time, or it is more than 24 hours overdue
+  (`overdueReminderGrace`). The 24-hour limit stops an entry that will never
+  fire from holding a slot for ever.
 
 - Notification ids are a 31-bit FNV-1a hash of the interaction UUID.
 - If two UUIDs hash to the same id, the next free id is taken, visiting

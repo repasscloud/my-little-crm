@@ -288,7 +288,8 @@ void main() {
       expect(scheduler.scheduleCalls, calls);
     });
 
-    test('past reminders are cancelled as time passes', () async {
+    test('an overdue reminder is left for the platform to deliver, and '
+        'cancelled once past the grace period', () async {
       scheduler.granted = true;
       final item = await _add(
         service,
@@ -297,10 +298,99 @@ void main() {
         hasTime: true,
       );
       await reminders.start();
-      expect(scheduler.forInteraction(item.id), isNotNull);
+      final id = scheduler.forInteraction(item.id)!.id;
       clock.advance(const Duration(hours: 2));
       await reminders.reconcile(refreshTimeZone: true);
+      expect(scheduler.forInteraction(item.id), isNotNull);
+      expect(scheduler.cancelled, isEmpty);
+
+      clock.advance(overdueReminderGrace);
+      await reminders.reconcile(refreshTimeZone: true);
       expect(scheduler.scheduled, isEmpty);
+      expect(scheduler.cancelled, [id]);
+    });
+
+    test('an undelivered overdue reminder survives resume and revisions; '
+        'completing or rescheduling it replaces it (#108)', () async {
+      scheduler.granted = true;
+      final item = await _add(
+        service,
+        'Call',
+        DateTime(2026, 11, 15, 13),
+        hasTime: true,
+      );
+      await reminders.start();
+      final first = scheduler.forInteraction(item.id)!;
+      // Due, but Android has not delivered it yet (inexact).
+      clock.advance(const Duration(hours: 1, minutes: 5));
+      await reminders.reconcile(refreshTimeZone: true);
+      final other = await _add(service, 'Email', DateTime(2026, 11, 16));
+      await settle();
+      // A text edit after the due time keeps the pending entry.
+      await service.updateInteraction(
+        UpdateInteractionCommand(
+          interaction: (await service.getInteraction(item.id))!,
+          summary: 'Call back',
+        ),
+      );
+      await settle();
+      expect(scheduler.cancelled, isEmpty);
+      expect(scheduler.forInteraction(item.id)!.payload, first.payload);
+      expect(scheduler.forInteraction(other.id), isNotNull);
+
+      // Moved to a later time: rescheduled under the same id.
+      await service.updateInteraction(
+        UpdateInteractionCommand(
+          interaction: (await service.getInteraction(item.id))!.copyWith(
+            followUp: FollowUp(
+              dueAt: DateTime(2026, 11, 15, 18).toUtc(),
+              hasTime: true,
+            ),
+          ),
+          summary: 'Call back',
+        ),
+      );
+      await settle();
+      final moved = scheduler.forInteraction(item.id)!;
+      expect(moved.id, first.id);
+      expect(moved.fireAt, DateTime(2026, 11, 15, 18).toUtc());
+
+      // Overdue again, then completed: cancelled.
+      clock.advance(const Duration(hours: 6));
+      await reminders.reconcile();
+      expect(scheduler.forInteraction(item.id), isNotNull);
+      await service.completeFollowUp(item.id);
+      await settle();
+      expect(scheduler.forInteraction(item.id), isNull);
+      expect(scheduler.cancelled, contains(first.id));
+    });
+
+    test('cold start drops stale entries whose follow-up is no longer open, '
+        'even within the grace period', () async {
+      scheduler.granted = true;
+      final done = await _add(
+        service,
+        'Done',
+        DateTime(2026, 11, 15, 11),
+        hasTime: true,
+      );
+      final open = await _add(
+        service,
+        'Open',
+        DateTime(2026, 11, 15, 11, 30),
+        hasTime: true,
+      );
+      await service.completeFollowUp(done.id);
+      final openPayload =
+          '${open.id}|at:${DateTime(2026, 11, 15, 11, 30).toUtc().toIso8601String()}|x';
+      scheduler.stale
+        ..[1] =
+            '${done.id}|at:${DateTime(2026, 11, 15, 11).toUtc().toIso8601String()}|x'
+        ..[2] = openPayload
+        ..[3] = 'deleted-interaction|at:old|x';
+      await reminders.start();
+      expect(scheduler.cancelled, unorderedEquals([1, 3]));
+      expect(scheduler.stale, {2: openPayload});
     });
 
     test(
@@ -399,12 +489,60 @@ void main() {
         clock.advance(const Duration(hours: 1, seconds: 1));
         async.elapse(const Duration(hours: 1, seconds: 1));
         async.flushMicrotasks();
-        expect(scheduler.forInteraction(items.first.id), isNull);
-        expect(scheduler.cancelled, contains(reminderIdFor(items.first.id)));
+        // Not yet delivered (Android is inexact): kept, not cancelled.
+        expect(scheduler.forInteraction(items.first.id), isNotNull);
+        expect(scheduler.cancelled, isEmpty);
         expect(scheduler.forInteraction(items.last.id), isNotNull);
-        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders + 1));
         // The window now holds every remaining reminder: no timer.
         expect(async.pendingTimers, isEmpty);
+
+        // Delivered: it leaves the pending list by itself.
+        scheduler.deliverDue(clock.now());
+        expect(scheduler.forInteraction(items.first.id), isNull);
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+
+        reminders.dispose();
+      });
+    });
+
+    test('undelivered overdue entries count toward the pending limit', () {
+      fakeAsync((async) {
+        final service = CrmService.inMemory(clock: clock);
+        final scheduler = FakeReminderScheduler(granted: true);
+        final reminders = ReminderReconciler(
+          service: service,
+          scheduler: scheduler,
+        );
+        for (var i = 0; i < 70; i++) {
+          _add(
+            service,
+            'i${i.toString().padLeft(2, '0')}',
+            DateTime(2026, 11, 15, 13).add(Duration(hours: i)),
+            hasTime: true,
+          );
+          async.flushMicrotasks();
+        }
+        reminders.start();
+        async.flushMicrotasks();
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+
+        // Five come due and none is delivered: they stay, and the window
+        // advances only as far as the platform limit allows.
+        for (var i = 0; i < 5; i++) {
+          clock.advance(const Duration(hours: 1));
+          async.elapse(const Duration(hours: 1));
+          async.flushMicrotasks();
+        }
+        expect(scheduler.cancelled, isEmpty);
+        expect(scheduler.scheduled, hasLength(maxPendingReminders));
+        expect(async.pendingTimers, hasLength(1));
+
+        // Once delivered, the window refills to its full size.
+        scheduler.deliverDue(clock.now());
+        reminders.reconcile();
+        async.flushMicrotasks();
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
 
         reminders.dispose();
       });

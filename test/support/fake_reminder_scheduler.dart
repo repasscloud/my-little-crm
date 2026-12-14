@@ -23,6 +23,11 @@ class FakeReminderScheduler implements ReminderScheduler {
 
   final Map<int, ScheduledReminder> scheduled = {};
 
+  /// Delivers every scheduled reminder due by [now], as the platform does:
+  /// a delivered one-shot notification leaves the pending list.
+  void deliverDue(DateTime now) =>
+      scheduled.removeWhere((_, r) => !r.fireAt.isAfter(now));
+
   /// Entries left over from an earlier run (cold start), by id.
   final Map<int, String?> stale = {};
   int permissionRequests = 0;

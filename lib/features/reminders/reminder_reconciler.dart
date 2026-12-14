@@ -14,6 +14,18 @@ const allDayReminderHour = 9;
 /// earlier ones fire or are completed.
 const maxScheduledReminders = 60;
 
+/// The most notifications kept pending at once, counting overdue ones not
+/// yet delivered: iOS's per-app limit.
+const maxPendingReminders = 64;
+
+/// How long a pending reminder whose time has passed is left for the
+/// platform to deliver. Android schedules inexactly (and Doze can defer
+/// alarms), so an overdue entry may still be on its way; it is cancelled
+/// only when its follow-up is completed, deleted or rescheduled, or once it
+/// is this far overdue (so an entry that will never fire cannot hold a slot
+/// for ever).
+const overdueReminderGrace = Duration(hours: 24);
+
 const _maxTitle = 60;
 const _maxBody = 120;
 
@@ -47,6 +59,7 @@ class ReminderWindow {
     required this.reminders,
     required this.truncated,
     required this.next,
+    this.overdue = const {},
   });
 
   /// The soonest [maxScheduledReminders] reminders, keyed by notification id.
@@ -58,6 +71,12 @@ class ReminderWindow {
   /// The earliest fire instant in the window, or null when it is empty. Once
   /// it passes, a reconcile drops that reminder and lets the next one in.
   final DateTime? next;
+
+  /// Open follow-ups whose reminder time has passed within
+  /// [overdueReminderGrace]: interaction id to the payload prefix
+  /// (`id|when|`) a still-pending notification for it would carry. Such an
+  /// entry may not have been delivered yet, so it is kept.
+  final Map<String, String> overdue;
 }
 
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
@@ -79,7 +98,8 @@ Map<int, ScheduledReminder> buildReminders({
 
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
 /// whose reminder time is still ahead, keeping only the soonest
-/// [maxScheduledReminders].
+/// [limit] (at most [maxScheduledReminders]). Ids in [reserved] (held by
+/// overdue entries that are kept) are not assigned.
 ///
 /// Timed follow-ups fire at their due instant. All-day ones fire at
 /// [allDayReminderHour] local time on the due day, scheduled as a wall-clock
@@ -93,7 +113,10 @@ ReminderWindow buildReminderWindow({
   required DateTime now,
   required String timeZone,
   int Function(String interactionId) idFor = reminderIdFor,
+  int limit = maxScheduledReminders,
+  Set<int> reserved = const {},
 }) {
+  final overdue = <String, String>{};
   final candidates = <ScheduledReminder>[];
   final instants = <String, DateTime>{};
   for (final item in openFollowUps) {
@@ -114,7 +137,12 @@ ReminderWindow buildReminderWindow({
           'day:${fireAt.year}-${fireAt.month}-${fireAt.day}'
           'T$allDayReminderHour:00@$timeZone';
     }
-    if (!instant.isAfter(now)) continue;
+    if (!instant.isAfter(now)) {
+      if (instant.isAfter(now.subtract(overdueReminderGrace))) {
+        overdue[item.id] = '${item.id}|$when|';
+      }
+      continue;
+    }
     final title = _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle);
     final body = _truncate(item.summary, _maxBody);
     final text = _fnv1a('$title\n$body').toRadixString(36);
@@ -140,13 +168,13 @@ ReminderWindow buildReminderWindow({
   final next = candidates.isEmpty
       ? null
       : instants[candidates.first.interactionId];
-  final truncated = candidates.length > maxScheduledReminders;
-  final kept = candidates.take(maxScheduledReminders).toList()
+  final truncated = candidates.length > limit;
+  final kept = candidates.take(limit).toList()
     ..sort((a, b) => a.interactionId.compareTo(b.interactionId));
   final result = <int, ScheduledReminder>{};
   for (final r in kept) {
     var id = idFor(r.interactionId);
-    while (result.containsKey(id)) {
+    while (result.containsKey(id) || reserved.contains(id)) {
       id = (id + 1) & 0x7fffffff;
     }
     result[id] = ScheduledReminder(
@@ -159,13 +187,21 @@ ReminderWindow buildReminderWindow({
       payload: r.payload,
     );
   }
-  return ReminderWindow(reminders: result, truncated: truncated, next: next);
+  return ReminderWindow(
+    reminders: result,
+    truncated: truncated,
+    next: next,
+    overdue: overdue,
+  );
 }
 
 /// Keeps the platform's scheduled notifications in step with the open
 /// follow-ups (#43): at start, on every service revision and on resume (when
 /// the time zone may have changed). It schedules new reminders, reschedules
-/// changed ones and cancels those that were completed, deleted or are past.
+/// changed ones and cancels those that were completed, deleted or changed.
+/// A pending reminder whose time has passed is left for the platform to
+/// deliver (Android delivers inexactly) unless its follow-up changed or it is
+/// more than [overdueReminderGrace] overdue.
 ///
 /// When more reminders are due than the platform can hold, only the soonest
 /// [maxScheduledReminders] are scheduled, and a one-shot timer reconciles
@@ -298,12 +334,38 @@ class ReminderReconciler extends ChangeNotifier {
     final items = await service.outstandingFollowUps();
     final parties = await service.parties.list();
     final now = service.clock.now();
-    final window = buildReminderWindow(
+    final partyNames = {for (final p in parties) p.id: p.name};
+    var window = buildReminderWindow(
       openFollowUps: items,
-      partyNames: {for (final p in parties) p.id: p.name},
+      partyNames: partyNames,
       now: now,
       timeZone: zone,
     );
+    final pending = await scheduler.pending();
+    // Overdue entries still pending for open, unchanged follow-ups may not
+    // have been delivered yet (Android is inexact): keep them, and shrink
+    // the window so the total stays within the platform's limit.
+    final overdueKept = <int>{};
+    for (final p in pending) {
+      final payload = p.payload;
+      final prefix = window.overdue[reminderPayloadInteraction(payload)];
+      if (payload != null && prefix != null && payload.startsWith(prefix)) {
+        overdueKept.add(p.id);
+      }
+    }
+    if (overdueKept.isNotEmpty) {
+      window = buildReminderWindow(
+        openFollowUps: items,
+        partyNames: partyNames,
+        now: now,
+        timeZone: zone,
+        limit: (maxPendingReminders - overdueKept.length).clamp(
+          0,
+          maxScheduledReminders,
+        ),
+        reserved: overdueKept,
+      );
+    }
     final desired = window.reminders;
     final interactions = {for (final r in desired.values) r.interactionId};
     final added = _known == null
@@ -327,9 +389,9 @@ class ReminderReconciler extends ChangeNotifier {
     if (changed) notifyListeners();
 
     final granted = permission == ReminderPermission.granted;
-    final pending = await scheduler.pending();
     final pendingPayloads = <int, String?>{};
     for (final p in pending) {
+      if (granted && overdueKept.contains(p.id)) continue;
       pendingPayloads[p.id] = p.payload;
       final want = granted ? desired[p.id] : null;
       if (want == null || want.payload != p.payload) {
