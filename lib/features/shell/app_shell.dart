@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:iphone_duo/iphone_duo.dart';
 
@@ -12,6 +13,7 @@ import '../parties/party_history_screen.dart';
 import '../parties/party_list_screen.dart';
 import '../search/search_screen.dart';
 import 'pane_layout.dart';
+import 'shell_shortcuts.dart';
 import 'shell_state.dart';
 import 'window_size.dart';
 
@@ -130,9 +132,12 @@ class _AppShellState extends State<AppShell> {
             builder: (context, _) {
               // Keep showing the last party while the route animates away.
               shown = _state.detailParty(destination) ?? shown;
-              return PageStorage(
-                bucket: _state.bucket,
-                child: _history(shown!, destination, embedded: false),
+              return _keyboard(
+                PageStorage(
+                  bucket: _state.bucket,
+                  child: _history(shown!, destination, embedded: false),
+                ),
+                pushed: true,
               );
             },
           );
@@ -269,6 +274,7 @@ class _AppShellState extends State<AppShell> {
             key: const PageStorageKey('search'),
             service: service,
             controller: _state.searchQuery,
+            focusNode: _state.searchFocus,
           ),
         );
       case ShellDestination.interactions:
@@ -279,7 +285,7 @@ class _AppShellState extends State<AppShell> {
             service: service,
             selectedId: expanded ? _state.selectedInteraction : null,
             onOpen: _openInteraction,
-            onCreate: () => editInteraction(context, service),
+            onCreate: _add,
           ),
         );
         if (!expanded) return list;
@@ -313,6 +319,114 @@ class _AppShellState extends State<AppShell> {
   void _select(int index) =>
       _state.destination = ShellDestination.values[index];
 
+  /// Set while an editor opened from the shell is open, so a second click,
+  /// tap or Command/Control+N does not open another.
+  bool _editing = false;
+
+  Future<void> _add() async {
+    if (_editing) return;
+    _editing = true;
+    try {
+      await editInteraction(context, service);
+    } finally {
+      _editing = false;
+    }
+  }
+
+  /// Leaves a pushed history as Back would, before a shortcut moves on.
+  void _leaveHistory() {
+    final destination = _historyDestination;
+    if (destination == null) return;
+    _closeHistory();
+    _state.setDetailParty(destination, null);
+  }
+
+  void _goTo(int index) {
+    _leaveHistory();
+    _select(index);
+  }
+
+  void _find() {
+    _goTo(ShellDestination.search.index);
+    // The search screen may only be built in the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _state.searchFocus.requestFocus();
+    });
+  }
+
+  /// What Escape closes on the shell, nearest first: the search text, then
+  /// the detail pane's selection. Null when there is nothing to close.
+  VoidCallback? get _escape {
+    final destination = _state.destination;
+    if (destination == ShellDestination.search &&
+        _state.searchQuery.text.isNotEmpty) {
+      return _state.searchQuery.clear;
+    }
+    if (_twoPane && _state.detailParty(destination) != null) {
+      return () => _state.setDetailParty(destination, null);
+    }
+    return null;
+  }
+
+  /// The shell's keyboard shortcuts around [child] (#71). Also wraps a
+  /// pushed history, where Escape goes back.
+  Widget _keyboard(Widget child, {bool pushed = false}) => Shortcuts(
+    shortcuts: shellShortcuts(defaultTargetPlatform),
+    child: Actions(
+      actions: {
+        NewInteractionIntent: CallbackAction<NewInteractionIntent>(
+          onInvoke: (_) => _add(),
+        ),
+        FindIntent: CallbackAction<FindIntent>(onInvoke: (_) => _find()),
+        GoToDestinationIntent: CallbackAction<GoToDestinationIntent>(
+          onInvoke: (intent) => _goTo(intent.index),
+        ),
+        ShellEscapeIntent: _EscapeAction(
+          () => pushed ? _historyRoute?.navigator?.maybePop : _escape,
+        ),
+      },
+      // Something in the shell holds focus, so the shortcuts work before
+      // anything has been clicked or tabbed to.
+      child: Focus(autofocus: true, child: child),
+    ),
+  );
+
+  /// The keyboard shortcuts, for the overflow menu on desktops.
+  void _showShortcuts() {
+    final platform = defaultTargetPlatform;
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Keyboard shortcuts'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (keys, action) in [
+              (shortcutHint(platform, 'N'), 'Add interaction'),
+              (shortcutHint(platform, 'F'), 'Search'),
+              (
+                '${shortcutHint(platform, '1')} to ${shortcutHint(platform, '4')}',
+                'Interactions, Follow-ups, Parties, Search',
+              ),
+              ('Esc', 'Close the editor, clear the search or the selection'),
+            ])
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(action),
+                trailing: Text(keys),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Registers for changes, so a deferred push runs once the shell is on top.
@@ -326,7 +440,7 @@ class _AppShellState extends State<AppShell> {
           _updateLayout(context, constraints.maxWidth);
         }
         if (_pushWhenCurrent) _scheduleReconcile();
-        return _scaffold(_layout!);
+        return _keyboard(_scaffold(_layout!));
       },
     );
   }
@@ -368,7 +482,9 @@ class _AppShellState extends State<AppShell> {
     final transfer = LedgerTransfer(service);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
-    void add() => editInteraction(context, service);
+    void add() => _add();
+    final hints = showsShortcutHints(defaultTargetPlatform);
+    final platform = defaultTargetPlatform;
     return Scaffold(
       appBar: column
           ? DuoAppBar(
@@ -410,10 +526,32 @@ class _AppShellState extends State<AppShell> {
                   onSelected: (value) => switch (value) {
                     'export' => transfer.exportEverything(context),
                     'export-pdf' => transfer.exportEverythingPdf(context),
+                    'new' => add(),
+                    'find' => _find(),
+                    'shortcuts' => _showShortcuts(),
                     _ => transfer.importExport(context),
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    if (hints) ...[
+                      PopupMenuItem(
+                        value: 'new',
+                        child: ListTile(
+                          leading: const Icon(Icons.add),
+                          title: const Text('Add interaction'),
+                          trailing: Text(shortcutHint(platform, 'N')),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'find',
+                        child: ListTile(
+                          leading: const Icon(Icons.search),
+                          title: const Text('Search'),
+                          trailing: Text(shortcutHint(platform, 'F')),
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                    ],
+                    const PopupMenuItem(
                       value: 'export',
                       child: ListTile(
                         leading: Icon(Icons.download_outlined),
@@ -421,7 +559,7 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Not encrypted'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'export-pdf',
                       child: ListTile(
                         leading: Icon(Icons.picture_as_pdf_outlined),
@@ -431,7 +569,7 @@ class _AppShellState extends State<AppShell> {
                         ),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'import',
                       child: ListTile(
                         leading: Icon(Icons.upload_outlined),
@@ -439,6 +577,16 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Into an empty ledger only'),
                       ),
                     ),
+                    if (hints) ...[
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: 'shortcuts',
+                        child: ListTile(
+                          leading: Icon(Icons.keyboard_outlined),
+                          title: Text('Keyboard shortcuts'),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -447,6 +595,9 @@ class _AppShellState extends State<AppShell> {
           ? null
           : FloatingActionButton.extended(
               onPressed: add,
+              tooltip: hints
+                  ? 'Add interaction (${shortcutHint(platform, 'N')})'
+                  : null,
               icon: const Icon(Icons.add),
               label: const Text('Add interaction'),
             ),
@@ -557,4 +708,20 @@ class _ShellLayout {
   final WindowSizeClass sizeClass;
   final bool extendedRail;
   final bool twoPane;
+}
+
+/// Escape on the shell: enabled only when [target] has something to close,
+/// so otherwise the key goes on to whatever is above (#71).
+class _EscapeAction extends Action<ShellEscapeIntent> {
+  _EscapeAction(this.target);
+  final VoidCallback? Function() target;
+
+  @override
+  bool isEnabled(ShellEscapeIntent intent) => target() != null;
+
+  @override
+  Object? invoke(ShellEscapeIntent intent) {
+    target()?.call();
+    return null;
+  }
 }

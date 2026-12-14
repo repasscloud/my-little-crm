@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/date_format.dart';
 import '../../core/widgets/status_views.dart';
@@ -22,25 +23,36 @@ Future<void> editInteraction(
   CrmService service, {
   Interaction? existing,
   String? partyName,
-}) => Navigator.of(context).push(
-  _EditorRoute(
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    editor: (inDialog) => InteractionEditor(
-      service: service,
-      existing: existing,
-      partyName: partyName,
-      inDialog: inDialog,
+}) async {
+  // Back to the button, row or field that opened the editor once it closes,
+  // for keyboard users (#71).
+  final opener = FocusManager.instance.primaryFocus;
+  await Navigator.of(context).push(
+    _EditorRoute(
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      editor: (key, inDialog) => InteractionEditor(
+        key: key,
+        service: service,
+        existing: existing,
+        partyName: partyName,
+        inDialog: inDialog,
+      ),
     ),
-  ),
-);
+  );
+  if (opener != null && opener.context != null && opener.canRequestFocus) {
+    opener.requestFocus();
+  }
+}
 
 /// One route that presents its editor as a dialog or as a bottom sheet,
 /// whichever suits the current width, keeping the editor's State (by a
 /// [GlobalKey]) when it switches.
 class _EditorRoute extends PopupRoute<void> {
   _EditorRoute({required this.editor, required this.barrierLabel});
-  final Widget Function(bool inDialog) editor;
-  final _editorKey = GlobalKey(debugLabel: 'interaction editor');
+  final Widget Function(Key key, bool inDialog) editor;
+  final _editorKey = GlobalKey<_InteractionEditorState>(
+    debugLabel: 'interaction editor',
+  );
 
   @override
   final String barrierLabel;
@@ -65,7 +77,7 @@ class _EditorRoute extends PopupRoute<void> {
   ) => LayoutBuilder(
     builder: (context, constraints) {
       final inDialog = constraints.maxWidth >= editorDialogMinWidth;
-      final child = KeyedSubtree(key: _editorKey, child: editor(inDialog));
+      final child = editor(_editorKey, inDialog);
       if (inDialog) {
         return FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
@@ -104,7 +116,15 @@ class _EditorRoute extends PopupRoute<void> {
                 child: BottomSheet(
                   animationController: controller,
                   onClosing: () {
-                    if (isCurrent) navigator?.pop();
+                    if (!isCurrent) return;
+                    final editor = _editorKey.currentState;
+                    if (editor != null && editor.dirty) {
+                      // Unsaved changes: slide back up and ask first.
+                      controller!.forward();
+                      editor.confirmDiscard();
+                    } else {
+                      navigator?.pop();
+                    }
                   },
                   builder: (_) => child,
                 ),
@@ -158,11 +178,65 @@ class _InteractionEditorState extends State<InteractionEditor> {
       widget.existing?.method ?? CommunicationMethod.phone;
   bool reopeningFollowUp = false;
   bool saving = false;
+
+  /// The fields as opened, to tell whether anything has changed.
+  late final List<Object?> _initial = _values;
+  List<Object?> get _values => [
+    party.text.trim(),
+    summary.text,
+    contact.text,
+    references.text,
+    commitment.text,
+    timestamp,
+    due,
+    dueHasTime,
+    method,
+  ];
+
+  /// Whether closing now would lose changes.
+  bool get dirty {
+    final values = _values;
+    for (var i = 0; i < values.length; i++) {
+      if (values[i] != _initial[i]) return true;
+    }
+    return false;
+  }
+
+  bool _confirming = false;
+
+  /// Asks before throwing away unsaved changes, then closes if confirmed.
+  Future<void> confirmDiscard() async {
+    if (_confirming) return;
+    _confirming = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        // Fits a small window with large text and the keyboard up.
+        scrollable: true,
+        title: const Text('Discard changes?'),
+        content: const Text('Your changes to this interaction are not saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    _confirming = false;
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   String? error;
   List<Party> _parties = const [];
   @override
   void initState() {
     super.initState();
+    _initial; // Snapshot before any edit.
     _loadParties();
   }
 
@@ -338,6 +412,31 @@ class _InteractionEditorState extends State<InteractionEditor> {
   @override
   Widget build(BuildContext context) {
     final format = AppDateFormat.of(context);
+    // Back, Escape, the barrier and system back all ask first when there are
+    // unsaved changes; Save and Delete close it directly (#71).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (dirty) {
+          confirmDiscard();
+        } else {
+          Navigator.pop(context);
+        }
+      },
+      // Escape closes (or first hides the party suggestions), also from a
+      // text field, which on macOS would otherwise keep the key (#71).
+      child: Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+        },
+        child: _form(context, format),
+      ),
+    );
+  }
+
+  Widget _form(BuildContext context, AppDateFormat format) {
+    final now = widget.service.clock.now().toLocal();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         24,
@@ -484,21 +583,28 @@ class _InteractionEditorState extends State<InteractionEditor> {
                       context: context,
                       initialTime: TimeOfDay.fromDateTime(timestamp),
                     );
-                    if (time != null && mounted) {
-                      setState(() {
-                        timestamp = DateTime(
-                          value.year,
-                          value.month,
-                          value.day,
-                          time.hour,
-                          time.minute,
-                        );
-                      });
-                    }
+                    if (!mounted) return;
+                    // Cancelling the time keeps the new day at the old
+                    // time, rather than dropping the day (#89).
+                    final at = time ?? TimeOfDay.fromDateTime(timestamp);
+                    setState(() {
+                      timestamp = DateTime(
+                        value.year,
+                        value.month,
+                        value.day,
+                        at.hour,
+                        at.minute,
+                      );
+                    });
                   }
                 },
                 child: Text('Occurred: ${format.dateTime(timestamp)}'),
               ),
+              if (timestamp.isAfter(now))
+                const _Hint(
+                  key: Key('future-date-hint'),
+                  'This date is in the future. You can still save it.',
+                ),
               TextButton(
                 onPressed: () async {
                   final value = await date(
@@ -558,6 +664,13 @@ class _InteractionEditorState extends State<InteractionEditor> {
                     ),
                   ],
                 ),
+              if (due != null &&
+                  DateUtils.dateOnly(due!)
+                      .isBefore(DateUtils.dateOnly(timestamp)))
+                const _Hint(
+                  key: Key('follow-up-before-hint'),
+                  'The follow-up is before the interaction date.',
+                ),
               if (due != null && !dueHasTime)
                 Text(
                   'Without a time, it is due by the end of that day.',
@@ -589,6 +702,27 @@ class _InteractionEditorState extends State<InteractionEditor> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A non-blocking warning: an icon and words, not an error (#89).
+class _Hint extends StatelessWidget {
+  const _Hint(this.message, {super.key});
+  final String message;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.info_outline, size: 18, color: theme.colorScheme.tertiary),
+          const SizedBox(width: 8),
+          Flexible(child: Text(message, style: theme.textTheme.bodySmall)),
+        ],
       ),
     );
   }

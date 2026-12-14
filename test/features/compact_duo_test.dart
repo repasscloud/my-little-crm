@@ -218,6 +218,10 @@ void main() {
     await openEditorWithKeyboard();
     await tester.binding.handlePopRoute(); // system Back / Escape
     await tester.pumpAndSettle();
+    // The typed draft is unsaved, so Back asks first (#71).
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
     expect(find.byType(InteractionEditor), findsNothing);
     expect(await service.searchInteractions('Typed draft'), isEmpty);
     tester.view.viewInsets = FakeViewPadding.zero;

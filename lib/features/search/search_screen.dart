@@ -8,8 +8,17 @@ import '../interactions/interaction_editor.dart';
 import '../interactions/timeline_meta.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.service, this.controller});
+  const SearchScreen({
+    super.key,
+    required this.service,
+    this.controller,
+    this.focusNode,
+  });
   final CrmService service;
+
+  /// The search box's focus, owned by the caller (the shell focuses it for
+  /// Command/Control+F, #71).
+  final FocusNode? focusNode;
 
   /// The query text, owned by the caller so it outlives this screen (the home
   /// shell keeps it across layout and destination changes, #64).
@@ -29,6 +38,8 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     // Re-run the query after any edit, move, delete or undo.
     widget.service.revision.addListener(_rerun);
+    // The caller can change the text too (Escape clears it, #71).
+    widget.controller?.addListener(_onControllerText);
     final initial = widget.controller?.text ?? '';
     if (initial.trim().isNotEmpty) _search(initial);
   }
@@ -36,7 +47,13 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     widget.service.revision.removeListener(_rerun);
+    widget.controller?.removeListener(_onControllerText);
     super.dispose();
+  }
+
+  void _onControllerText() {
+    final text = widget.controller!.text;
+    if (text != _query) _search(text);
   }
 
   void _rerun() => _search(_query);
@@ -71,8 +88,10 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.all(16),
         child: TextField(
           controller: widget.controller,
+          focusNode: widget.focusNode,
           autofocus: true,
-          onChanged: _search,
+          // A caller's controller is followed through its listener.
+          onChanged: widget.controller == null ? _search : null,
           decoration: const InputDecoration(
             labelText: 'Search conversations',
             prefixIcon: Icon(Icons.search),

@@ -225,9 +225,9 @@ void main() {
       );
       expect(list.right, lessThanOrEqualTo(size.width));
       expect(list.bottom, lessThanOrEqualTo(size.height));
-      await tester.binding.handlePopRoute();
+      await tester.binding.handlePopRoute(); // close the editor…
       await tester.pumpAndSettle();
-      await tester.binding.handlePopRoute();
+      await tester.tap(find.text('Discard')); // …dropping the typed draft
       await tester.pumpAndSettle();
 
       await _go(tester, 'Parties');
