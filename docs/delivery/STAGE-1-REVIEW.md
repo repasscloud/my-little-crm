@@ -250,7 +250,7 @@ kinds are recorded for it.
 | `Platform matrix` | Same | macos-15 | macOS debug, ad hoc signed | macOS desktop |
 | `Platform matrix` | Same | ubuntu-latest + xvfb | Linux release bundle | Linux desktop |
 | `Platform matrix` | Same | ubuntu-latest + KVM | Android debug APK | Fresh x86_64 `google_apis` emulator, API 34 and API 35 (`pixel_6` profile) |
-| `Platform matrix` | Same | macos-15 | iOS simulator app, no code signing | Fresh iPhone simulator on the newest installed iOS runtime |
+| `Platform matrix` | Same | macos-15 | iOS simulator app, no code signing | Fresh iPhone simulator on the newest iOS runtime the active Xcode supports |
 
 The `Platform matrix` uploads its builds as artifacts kept for 3 days. It reads
 no secrets and never signs, releases, uploads to a store or deploys. Signed

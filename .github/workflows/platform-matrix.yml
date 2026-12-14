@@ -125,6 +125,7 @@ jobs:
       - run: flutter --version
       # Runtime: the journey on the Windows desktop (FFI SQLite).
       - run: flutter test ${{ env.INTEGRATION_TEST }} -d windows
+        timeout-minutes: 25
       # Build: the unsigned release runner folder.
       - run: flutter build windows --release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,6 +153,7 @@ jobs:
       - run: flutter --version && xcodebuild -version && sw_vers
       # Runtime: the journey against the native SQLite shipped with macOS.
       - run: flutter test ${{ env.INTEGRATION_TEST }} -d macos
+        timeout-minutes: 25
       # Build: the Debug configuration, signed ad hoc ("-"), no certificates.
       - run: flutter build macos --debug
       - name: Zip the app
@@ -190,6 +192,7 @@ jobs:
       - run: flutter --version
       # Runtime: the journey on the Linux desktop (FFI/FTS5) under xvfb.
       - run: xvfb-run -a flutter test ${{ env.INTEGRATION_TEST }} -d linux
+        timeout-minutes: 25
       # Build: the release bundle.
       - run: flutter build linux --release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -241,6 +244,7 @@ jobs:
           retention-days: 3
       # Runtime: the journey on a fresh, disposable emulator.
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        timeout-minutes: 35
         with:
           api-level: ${{ matrix.api-level }}
           target: google_apis
@@ -279,25 +283,32 @@ jobs:
           path: ${{ runner.temp }}/my-little-crm-ios-simulator.zip
           if-no-files-found: error
           retention-days: 3
-      # Runtime: a disposable iPhone simulator on the newest installed iOS
-      # runtime, deleted at the end.
+      # Runtime: a disposable iPhone simulator, deleted at the end. The runner
+      # also has runtimes newer than the active Xcode (iOS 26 next to Xcode
+      # 16.4); an app built with the older SDK hung there after installing.
+      # So pick the newest runtime that isn't newer than the active SDK.
       - name: Create and boot a simulator
         id: sim
         run: |
-          read -r runtime device < <(xcrun simctl list runtimes -j | python3 -c '
-          import json, sys
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          read -r runtime device < <(xcrun simctl list runtimes -j | SDK="$sdk" python3 -c '
+          import json, os, sys
+          version = lambda v: [int(p) for p in v.split(".")]
+          sdk = version(os.environ["SDK"])
           rs = [r for r in json.load(sys.stdin)["runtimes"]
-                if r["isAvailable"] and r["platform"] == "iOS"]
-          rs.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
+                if r["isAvailable"] and r["platform"] == "iOS"
+                and version(r["version"]) <= sdk]
+          rs.sort(key=lambda r: version(r["version"]))
           phones = [t for t in rs[-1]["supportedDeviceTypes"]
                     if t["productFamily"] == "iPhone"]
           print(rs[-1]["identifier"], phones[0]["identifier"])')
-          echo "Runtime $runtime, device type $device"
+          echo "SDK $sdk, runtime $runtime, device type $device"
           udid=$(xcrun simctl create MLC-CI-iPhone "$device" "$runtime")
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - run: flutter test ${{ env.INTEGRATION_TEST }} -d ${{ steps.sim.outputs.udid }}
+        timeout-minutes: 25
       - name: Delete the simulator
         if: always() && steps.sim.outputs.udid != ''
         run: xcrun simctl delete ${{ steps.sim.outputs.udid }}
