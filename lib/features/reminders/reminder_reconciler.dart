@@ -41,8 +41,45 @@ String _truncate(String value, int max) {
   return '${text.substring(0, max - 1).trimRight()}…';
 }
 
+/// The reminders [openFollowUps] should have at [now], as a capped window.
+class ReminderWindow {
+  const ReminderWindow({
+    required this.reminders,
+    required this.truncated,
+    required this.next,
+  });
+
+  /// The soonest [maxScheduledReminders] reminders, keyed by notification id.
+  final Map<int, ScheduledReminder> reminders;
+
+  /// Whether more reminders are due than the window holds.
+  final bool truncated;
+
+  /// The earliest fire instant in the window, or null when it is empty. Once
+  /// it passes, a reconcile drops that reminder and lets the next one in.
+  final DateTime? next;
+}
+
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
-/// whose reminder time is still ahead, keyed by notification id.
+/// whose reminder time is still ahead, keyed by notification id. See
+/// [buildReminderWindow].
+Map<int, ScheduledReminder> buildReminders({
+  required Iterable<Interaction> openFollowUps,
+  required Map<PartyId, String> partyNames,
+  required DateTime now,
+  required String timeZone,
+  int Function(String interactionId) idFor = reminderIdFor,
+}) => buildReminderWindow(
+  openFollowUps: openFollowUps,
+  partyNames: partyNames,
+  now: now,
+  timeZone: timeZone,
+  idFor: idFor,
+).reminders;
+
+/// The reminders [openFollowUps] should have at [now]: one per follow-up
+/// whose reminder time is still ahead, keeping only the soonest
+/// [maxScheduledReminders].
 ///
 /// Timed follow-ups fire at their due instant. All-day ones fire at
 /// [allDayReminderHour] local time on the due day, scheduled as a wall-clock
@@ -50,7 +87,7 @@ String _truncate(String value, int max) {
 ///
 /// The text is only the party name and the summary, truncated: notifications
 /// can show on a lock screen.
-Map<int, ScheduledReminder> buildReminders({
+ReminderWindow buildReminderWindow({
   required Iterable<Interaction> openFollowUps,
   required Map<PartyId, String> partyNames,
   required DateTime now,
@@ -100,6 +137,10 @@ Map<int, ScheduledReminder> buildReminders({
     );
     return byTime != 0 ? byTime : a.interactionId.compareTo(b.interactionId);
   });
+  final next = candidates.isEmpty
+      ? null
+      : instants[candidates.first.interactionId];
+  final truncated = candidates.length > maxScheduledReminders;
   final kept = candidates.take(maxScheduledReminders).toList()
     ..sort((a, b) => a.interactionId.compareTo(b.interactionId));
   final result = <int, ScheduledReminder>{};
@@ -118,13 +159,19 @@ Map<int, ScheduledReminder> buildReminders({
       payload: r.payload,
     );
   }
-  return result;
+  return ReminderWindow(reminders: result, truncated: truncated, next: next);
 }
 
 /// Keeps the platform's scheduled notifications in step with the open
 /// follow-ups (#43): at start, on every service revision and on resume (when
 /// the time zone may have changed). It schedules new reminders, reschedules
 /// changed ones and cancels those that were completed, deleted or are past.
+///
+/// When more reminders are due than the platform can hold, only the soonest
+/// [maxScheduledReminders] are scheduled, and a one-shot timer reconciles
+/// just after the earliest of them fires, so the window moves forward while
+/// the app runs. While it is closed, the window moves at the next launch or
+/// resume.
 ///
 /// It never prompts at start. The first time a revision adds a reminder, it
 /// asks for permission once per session; after that, the follow-ups screen
@@ -144,6 +191,7 @@ class ReminderReconciler extends ChangeNotifier {
   var _rerun = false;
   var _rerunMayRequest = false;
   var _rerunRefreshZone = false;
+  Timer? _advance;
 
   /// Whether reminders are working: the scheduler initialised and the
   /// platform supports them.
@@ -249,12 +297,14 @@ class ReminderReconciler extends ChangeNotifier {
         : scheduler.timeZone;
     final items = await service.outstandingFollowUps();
     final parties = await service.parties.list();
-    final desired = buildReminders(
+    final now = service.clock.now();
+    final window = buildReminderWindow(
       openFollowUps: items,
       partyNames: {for (final p in parties) p.id: p.name},
-      now: service.clock.now(),
+      now: now,
       timeZone: zone,
     );
+    final desired = window.reminders;
     final interactions = {for (final r in desired.values) r.interactionId};
     final added = _known == null
         ? const <String>{}
@@ -270,6 +320,7 @@ class ReminderReconciler extends ChangeNotifier {
       permission = await scheduler.requestPermission();
     }
     if (_disposed) return;
+    _armAdvance(window, now, permission == ReminderPermission.granted);
     final changed = permission != _permission || desired.length != _wanted;
     _permission = permission;
     _wanted = desired.length;
@@ -293,9 +344,26 @@ class ReminderReconciler extends ChangeNotifier {
     }
   }
 
+  /// Re-arms the timer that moves a truncated window forward: it reconciles
+  /// one second after the window's earliest reminder fires.
+  void _armAdvance(ReminderWindow window, DateTime now, bool granted) {
+    _advance?.cancel();
+    _advance = null;
+    final next = window.next;
+    if (!granted || !window.truncated || next == null) return;
+    var delay = next.difference(now) + const Duration(seconds: 1);
+    if (delay.isNegative) delay = Duration.zero;
+    _advance = Timer(delay, () {
+      _advance = null;
+      reconcile();
+    });
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _advance?.cancel();
+    _advance = null;
     service.revision.removeListener(_onRevision);
     _lifecycle?.dispose();
     super.dispose();

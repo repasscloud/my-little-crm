@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
@@ -367,6 +368,82 @@ void main() {
       expect(scheduler.scheduled.keys, [changedId]);
       expect(scheduler.permissionRequests, 0);
     });
+
+    test('a full window moves forward as reminders fire (#108)', () {
+      fakeAsync((async) {
+        final service = CrmService.inMemory(clock: clock);
+        final scheduler = FakeReminderScheduler(granted: true);
+        final reminders = ReminderReconciler(
+          service: service,
+          scheduler: scheduler,
+        );
+        final items = <Interaction>[];
+        for (var i = 0; i <= maxScheduledReminders; i++) {
+          _add(
+            service,
+            'i${i.toString().padLeft(2, '0')}',
+            DateTime(2026, 11, 15, 13).add(Duration(hours: i)),
+            hasTime: true,
+          ).then(items.add);
+          async.flushMicrotasks();
+        }
+        expect(items, hasLength(maxScheduledReminders + 1));
+        reminders.start();
+        async.flushMicrotasks();
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+        expect(scheduler.forInteraction(items.first.id), isNotNull);
+        expect(scheduler.forInteraction(items.last.id), isNull);
+        expect(async.pendingTimers, hasLength(1));
+
+        // The first reminder fires at 13:00; the timer reconciles just after.
+        clock.advance(const Duration(hours: 1, seconds: 1));
+        async.elapse(const Duration(hours: 1, seconds: 1));
+        async.flushMicrotasks();
+        expect(scheduler.forInteraction(items.first.id), isNull);
+        expect(scheduler.cancelled, contains(reminderIdFor(items.first.id)));
+        expect(scheduler.forInteraction(items.last.id), isNotNull);
+        expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+        // The window now holds every remaining reminder: no timer.
+        expect(async.pendingTimers, isEmpty);
+
+        reminders.dispose();
+      });
+    });
+
+    test(
+      'the advance timer is re-armed on change and cancelled on dispose',
+      () {
+        fakeAsync((async) {
+          final service = CrmService.inMemory(clock: clock);
+          final scheduler = FakeReminderScheduler(granted: true);
+          final reminders = ReminderReconciler(
+            service: service,
+            scheduler: scheduler,
+          );
+          _add(service, 'One', DateTime(2026, 11, 15, 13), hasTime: true);
+          async.flushMicrotasks();
+          reminders.start();
+          async.flushMicrotasks();
+          expect(scheduler.scheduled, hasLength(1));
+          expect(async.pendingTimers, isEmpty, reason: 'window not full');
+
+          for (var i = 1; i <= maxScheduledReminders; i++) {
+            _add(
+              service,
+              'i$i',
+              DateTime(2026, 11, 16).add(Duration(hours: i)),
+              hasTime: true,
+            );
+            async.flushMicrotasks();
+          }
+          expect(scheduler.scheduled, hasLength(maxScheduledReminders));
+          expect(async.pendingTimers, hasLength(1));
+
+          reminders.dispose();
+          expect(async.pendingTimers, isEmpty);
+        });
+      },
+    );
 
     test('an initialisation failure is logged and changes nothing', () async {
       scheduler.failInitialize = true;

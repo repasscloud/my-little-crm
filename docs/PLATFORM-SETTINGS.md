@@ -214,7 +214,12 @@ No server or push service is involved. The code is in `lib/features/reminders/`.
   scheduled for it.
 - At most 60 reminders are scheduled at once: the soonest ones. iOS keeps only
   64 pending notifications per app, and some Samsung devices cap alarms at
-  500. The rest are scheduled as earlier ones fire or are completed.
+  500. The rest are scheduled as earlier ones fire or are completed. While
+  the window is full, a one-shot timer reconciles one second after its
+  earliest reminder fires, which lets the next one in. The window moves only
+  while the app is running. While it is closed, it moves at the next launch
+  or resume, so with more than 60 future reminders, the ones past the cutoff
+  may not fire until the app is opened again.
 
 **How reminders stay in step with records.** `ReminderReconciler` compares the
 open follow-ups with the platform's pending notifications at startup, after
