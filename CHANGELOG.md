@@ -4,6 +4,171 @@ All notable changes to My Little CRM are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+<!--
+Consolidated from the overnight pull requests of 2026-12-15 (#94-#122).
+Some files named here (docs/BACKUP-RESTORE.md, docs/KEYBOARD-SHORTCUTS.md,
+docs/IPHONE-DUO.md, docs/EXPORT-FORMATS.md) only exist once those pull
+requests are merged. Merge this change last. The version stays 1.1.2+18
+until a release is prepared.
+-->
+
+Reminders, backup and restore, undo everywhere, a refreshed look that adapts
+to folds and split screens, and many data-safety fixes.
+
+### Added
+
+- **Follow-up reminders** (#108): each open follow-up gets a local
+  notification on Android, iOS and macOS, at its due time, or at 09:00 on its
+  day for all-day follow-ups. Tapping one opens the record, even when the
+  notification starts the app. Everything happens on the device, with no
+  server, push service or account. The app asks for notification permission
+  only when a saved follow-up first needs a reminder, never at launch. If
+  permission is off, the Follow-ups screen says so and offers to ask again.
+  Windows, Linux, the web demo and `DEMO_MODE` don't show reminders. See
+  "Follow-up reminders" in `docs/PLATFORM-SETTINGS.md`.
+- **Hide details in reminders** (#121): **More options > Settings > Show
+  details in reminders**. On by default. When it is off, reminders say only
+  "Follow-up due", so nothing personal shows on the lock screen, and tapping
+  one still opens the record. Changing it updates reminders that haven't been
+  shown yet.
+- **Backup and restore** (#115): **Back up…** saves the whole ledger as one
+  `.crmbackup` file through the save dialog. **Restore from backup…** checks
+  the file thoroughly before it replaces anything, shows the backup's date
+  and counts for confirmation, keeps a copy of the current ledger, and goes
+  back to that copy if anything fails. Backups are **not encrypted**; keep
+  them somewhere you trust. Backups from older versions restore and are
+  upgraded; backups from newer versions are refused. Not available in the
+  demo. See `docs/BACKUP-RESTORE.md`.
+- **Undo, open and review follow-ups** (#100): completing a follow-up offers
+  **Undo**. Tapping a follow-up opens its record. A collapsible **Recently
+  completed** section lists finished follow-ups, each with **Reopen**.
+- **Completion time** (#122): the app now records when each follow-up was
+  completed, keeps it through edits, clears it on reopen, and includes it in
+  exports and backups.
+- **Undo party delete and merge** (#111): deleting or merging a party offers
+  **Undo**, which puts everything back exactly as it was, with the original
+  record IDs.
+- **Party list** (#110): a filter field, an interaction count and last-contact
+  date on each party, and a way to delete a party that has no interactions.
+- **Keyboard shortcuts** on desktop (#120): ⌘N / Ctrl+N adds an interaction,
+  ⌘F / Ctrl+F searches, ⌘1–4 / Ctrl+1–4 switch sections, and Esc closes the
+  nearest thing first. Shortcuts are listed under **More options > Keyboard
+  shortcuts** and shown in tooltips. The web demo keeps the browser's own
+  shortcuts and uses only Esc. See `docs/KEYBOARD-SHORTCUTS.md`.
+- **Unsaved changes are protected** (#120): closing an edited interaction
+  with Esc, Back, a tap outside or a swipe asks before discarding it.
+- **Light and dark themes** (#117) that follow the system, with clearer
+  timelines: party, summary, then date and method, and follow-up states
+  written in words ("Follow-up overdue (was due …)").
+- **Helpful empty, loading and error states** on every screen (#117), such as
+  "You're all caught up" on Follow-ups and a button to record your first
+  interaction. Errors offer **Try again**.
+- **iPhone Duo closed display** (#112): on the outer display, the navigation,
+  Add and More options move into the system's side column instead of
+  sitting under it. Other devices are unchanged. See `docs/IPHONE-DUO.md`.
+- **Split View and folds** (#105): the list and detail panes share the window
+  in proportion, fall back to one pane when two won't fit, and keep content
+  clear of a hinge or fold.
+- An editor keyboard action bar and a fold-aware editor layout for iPhone Duo
+  (#67): *pending; to be described when its pull request opens.*
+
+### Changed
+
+- **Database schema 5** (#122). The first launch after updating upgrades the
+  database once. Before it does, the app saves a copy beside it,
+  `crm.sqlite.pre-v4-<time>Z.bak` (#106). The upgrade is all-or-nothing: if it
+  fails, the old database is left as it was. The newest 3 copies are kept.
+  See "Copies made before a schema upgrade" in `docs/PLATFORM-SETTINGS.md`.
+- **Startup can recover** (#106): while the database opens, the app shows a
+  loading screen. If it can't open, it says nothing was changed or deleted and
+  offers **Try again**. It never resets the database or switches to the demo.
+- **Resizing keeps your place** (#99): folding or unfolding, rotating, Split
+  View and desktop window resizes keep the selected section, selection,
+  search, scroll position and any half-written interaction.
+- **Search is faster on large ledgers** (#107): it waits for you to stop
+  typing, loads results 50 at a time as you scroll, and says when it is
+  searching, found nothing or failed (with **Try again**). Long party
+  histories and the party list scroll smoothly.
+- **Overdue counts stay current** (#95): the overdue badge and the Follow-ups
+  groups update when a deadline or midnight passes, without needing an edit.
+- **PDF exports** (#96, #104): field labels such as **References:** and
+  **Follow-up:** are bold, methods and statuses read as words ("Phone",
+  "Completed"), and party names print at heading size again.
+- **Party exports** (#104) are named `<party>-history-YYYY-MM-DD`. The
+  one-party PDF is made in the background with a progress dialog. Full exports
+  are dated by your local day. Export formats are described in
+  `docs/EXPORT-FORMATS.md`.
+- Exports now include each party's creation date (#102). Older versions
+  ignore it.
+- Methods and statuses read as words everywhere in the app (#85, through
+  #104), and the method icon has a spoken label (#117).
+- Dependencies updated within their current versions (#94); the web demo now
+  uses SQLite 3.9.3's WebAssembly build.
+
+### Fixed
+
+- **Multi-word search on Android** returned nothing (#119). It now matches
+  records containing all the words, as on other platforms.
+- **Imports are checked before anything is written** (#97). A damaged or
+  inconsistent file (duplicate IDs, missing parties, invalid dates, names that
+  differ only in case) is refused with a specific reason and changes nothing.
+  After an import, the app reports what was actually stored.
+- **Saving can't half-finish** (#102): creating an interaction with a new
+  party, or moving one, is saved all at once. Completing a follow-up can no
+  longer overwrite an edit made at the same moment.
+- An edit can no longer bring back an interaction that was deleted in the
+  meantime (#111).
+- Completing or reopening a follow-up that changed in the meantime is refused
+  with a message instead of overwriting it (#100).
+- Importing, restoring or renaming a party now keeps its original creation
+  date (#102).
+- One-party JSON exports lost follow-up times (#104).
+- Cancelling the time after picking an interaction's date no longer loses the
+  date (#120). A date in the future, or a follow-up before its interaction,
+  now gets a gentle hint (#120).
+- A failed "load more" on the home list no longer retries endlessly (#117).
+- Text no longer overflows at 200 % text size in the method menu and
+  Follow-ups headers, and the party suggestions and merge dialog fit small
+  windows (#117).
+
+### Security & privacy
+
+- Reminders show only the party name and a short summary, never contact
+  names, reference numbers or commitments. On Android a locked screen shows
+  only that a notification exists. Turn details off entirely with **Show
+  details in reminders** (#121).
+- **New permission:** notifications, asked for only when a follow-up needs a
+  reminder (#108). On Android 13 and later this is `POST_NOTIFICATIONS`. The
+  app also restores reminders after a restart or update, and schedules them
+  inexactly, so no exact-alarm permission is needed and a reminder can arrive a
+  few minutes late.
+- `.crmbackup` files, like JSON and PDF exports, are **not encrypted**
+  (encryption is planned in #93).
+- Errors are now logged on the device only, never sent anywhere, and the
+  logs never contain record contents (#106). A test checks that the app uses
+  no network APIs (#114).
+- iOS and macOS builds declare that the app uses no non-exempt encryption,
+  for App Store review (#98).
+
+### Known limitations
+
+- Reminders are not available on Windows, Linux or the web demo. With more
+  than 60 upcoming reminders, later ones are scheduled as earlier ones fire
+  while the app is open, or the next time it opens.
+- Reminders, Split View, fold handling and the iPhone Duo layout have been
+  checked in simulators and automated tests, not yet on every real device.
+  The iPhone Duo open (unfolded) posture has not been verified.
+
+### Development
+
+- A manual platform matrix in CI builds and runs the app's journey on
+  Windows, macOS, Linux, Android emulators and an iOS simulator (#98).
+  `Flutter validation` now also checks formatting and runs on `main`.
+- New end-to-end journeys, large-ledger time limits and demo isolation tests
+  (#114).
+
 ## [1.1.2] - 2026-11-16
 
 Try My Little CRM in a browser: a disposable WebAssembly demo.
