@@ -3,47 +3,37 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import 'follow_up_ticker.dart';
 
 class FollowUpsScreen extends StatefulWidget {
-  const FollowUpsScreen({super.key, required this.service});
+  const FollowUpsScreen({super.key, required this.service, this.ticker});
   final CrmService service;
+
+  /// Shared with the navigation badge so both agree (#68); when null the
+  /// screen keeps its own.
+  final FollowUpTicker? ticker;
   @override
   State<FollowUpsScreen> createState() => _FollowUpsScreenState();
 }
 
-class _FollowUpData {
-  const _FollowUpData(this.items, this.partyNames);
-  final List<Interaction> items;
-  final Map<PartyId, String> partyNames;
-}
-
 class _FollowUpsScreenState extends State<FollowUpsScreen> {
-  late Future<_FollowUpData> _items;
+  FollowUpTicker? _own;
+  FollowUpTicker get _ticker =>
+      widget.ticker ?? (_own ??= FollowUpTicker.forService(widget.service));
 
   @override
-  void initState() {
-    super.initState();
-    _items = _load();
-    widget.service.revision.addListener(_refresh);
+  void didUpdateWidget(FollowUpsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ticker != null && _own != null) {
+      _own!.dispose();
+      _own = null;
+    }
   }
 
   @override
   void dispose() {
-    widget.service.revision.removeListener(_refresh);
+    _own?.dispose();
     super.dispose();
-  }
-
-  void _refresh() {
-    if (!mounted) return;
-    setState(() {
-      _items = _load();
-    });
-  }
-
-  Future<_FollowUpData> _load() async {
-    final items = await widget.service.outstandingFollowUps();
-    final parties = await widget.service.parties.list();
-    return _FollowUpData(items, {for (final p in parties) p.id: p.name});
   }
 
   Future<void> _complete(Interaction item) async {
@@ -61,49 +51,39 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<_FollowUpData>(
-    future: _items,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _ticker,
+    builder: (context, _) {
+      final ticker = _ticker;
+      final snapshot = ticker.snapshot;
+      if (ticker.error != null) {
         return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text('Could not load follow-ups. Please try again.'),
-              TextButton(onPressed: _refresh, child: const Text('Retry')),
+              TextButton(onPressed: ticker.reload, child: const Text('Retry')),
             ],
           ),
         );
       }
-      if (!snapshot.hasData) {
+      if (snapshot == null) {
         return const Center(child: CircularProgressIndicator());
       }
-      final data = snapshot.data!;
-      if (data.items.isEmpty) {
+      if (snapshot.data.items.isEmpty) {
         return const Center(child: Text('No outstanding follow-ups'));
       }
-      final now = widget.service.clock.now();
-      final groups = {
-        for (final urgency in FollowUpUrgency.values)
-          urgency:
-              data.items
-                  .where((i) => i.followUp!.urgency(now) == urgency)
-                  .toList()
-                ..sort(
-                  (a, b) => a.followUp!.effectiveDueAt.compareTo(
-                    b.followUp!.effectiveDueAt,
-                  ),
-                ),
-      };
       return ListView(
         children: [
-          for (final MapEntry(key: urgency, value: items) in groups.entries)
+          for (final MapEntry(key: urgency, value: items)
+              in snapshot.groups.entries)
             if (items.isNotEmpty) ...[
               _SectionHeader(urgency: urgency, count: items.length),
               for (final item in items)
                 _FollowUpTile(
                   item: item,
-                  partyName: data.partyNames[item.partyId] ?? 'Unknown party',
+                  partyName:
+                      snapshot.data.partyNames[item.partyId] ?? 'Unknown party',
                   urgency: urgency,
                   onComplete: _complete,
                 ),

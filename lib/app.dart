@@ -6,6 +6,7 @@ import 'demo/demo_banner.dart';
 import 'domain/crm_service.dart';
 import 'domain/models.dart';
 import 'features/export/ledger_transfer.dart';
+import 'features/follow_ups/follow_up_ticker.dart';
 import 'features/follow_ups/follow_ups_screen.dart';
 import 'features/interactions/interaction_editor.dart';
 import 'features/interactions/recent_interactions_list.dart';
@@ -74,26 +75,26 @@ class _InteractionHomeState extends State<InteractionHome> {
   InteractionId? _selectedInteraction;
   Party? _selectedParty;
 
+  /// Drives the overdue badge and the follow-ups screen together (#68).
+  late final FollowUpTicker _followUps;
+
   @override
   void initState() {
     super.initState();
-    service.revision.addListener(_refreshOverdue);
-    _refreshOverdue();
+    _followUps = FollowUpTicker.forService(service)
+      ..addListener(_refreshOverdue);
   }
 
   @override
   void dispose() {
-    service.revision.removeListener(_refreshOverdue);
+    _followUps.dispose();
     super.dispose();
   }
 
-  Future<void> _refreshOverdue() async {
-    try {
-      final count = await service.overdueFollowUpCount();
-      if (mounted && count != _overdue) setState(() => _overdue = count);
-    } catch (_) {
-      // The badge is a hint; the follow-ups screen reports load failures.
-    }
+  // The badge is a hint; the follow-ups screen reports load failures.
+  void _refreshOverdue() {
+    final count = _followUps.overdueCount;
+    if (count != _overdue) setState(() => _overdue = count);
   }
 
   Future<void> _openHistory(Party party) => Navigator.of(context).push(
@@ -126,7 +127,7 @@ class _InteractionHomeState extends State<InteractionHome> {
   Widget _content(bool expanded) {
     switch (_selectedIndex) {
       case 1:
-        return FollowUpsScreen(service: service);
+        return FollowUpsScreen(service: service, ticker: _followUps);
       case 2:
         final list = PartyListScreen(
           service: service,
