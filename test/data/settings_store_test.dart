@@ -85,6 +85,33 @@ void main() {
     },
   );
 
+  test('overlapping saves run in order and keep the last value', () async {
+    final store = JsonFileSettingsStore(file);
+    var show = true;
+    await Future.wait([
+      for (var i = 0; i < 20; i++)
+        store.save(AppSettings(showReminderDetails: show = !show)),
+    ]);
+    expect(show, isTrue);
+    expect(File('${file.path}.tmp').existsSync(), isFalse);
+    expect(await JsonFileSettingsStore(file).load(), AppSettings.defaults);
+  });
+
+  test('a failed save does not block the next one', () async {
+    final store = JsonFileSettingsStore(file);
+    await Directory('${file.path}.tmp').create();
+    final failed = store.save(AppSettings.defaults);
+    final next = store.save(const AppSettings(showReminderDetails: false));
+    await expectLater(failed, throwsA(anything));
+    await expectLater(next, throwsA(anything)); // still blocked
+    await Directory('${file.path}.tmp').delete();
+    await store.save(const AppSettings(showReminderDetails: false));
+    expect(
+      await JsonFileSettingsStore(file).load(),
+      const AppSettings(showReminderDetails: false),
+    );
+  });
+
   test('keys from a newer version are kept when saving', () async {
     await file.writeAsString('{"showReminderDetails": true, "future": 3}');
     final store = JsonFileSettingsStore(file);

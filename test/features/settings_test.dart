@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
@@ -46,6 +48,46 @@ void main() {
       expect(settings.value, AppSettings.defaults);
       await settings.update(const AppSettings(showReminderDetails: false));
       expect(settings.value.showReminderDetails, isFalse);
+    });
+  });
+
+  group('SettingsController saves', () {
+    test(
+      'rapid toggles save one at a time and persist the last choice',
+      () async {
+        final store = _GatedStore();
+        final settings = SettingsController(store);
+        var show = true;
+        final updates = [
+          for (var i = 0; i < 5; i++)
+            settings.update(AppSettings(showReminderDetails: show = !show)),
+        ];
+        expect(settings.value.showReminderDetails, isFalse);
+        expect(store.running, 1);
+        store.release();
+        await _settle();
+        store.release();
+        await Future.wait(updates);
+        expect(store.maxRunning, 1);
+        expect(store.saved, hasLength(2), reason: 'the rest are coalesced');
+        expect(store.saved.last, const AppSettings(showReminderDetails: false));
+        expect(settings.saveFailed, isFalse);
+      },
+    );
+
+    test('a failed save is reported, and cleared by a later success', () async {
+      final store = _FlakyStore()..fail = true;
+      final settings = SettingsController(store);
+      var notified = 0;
+      settings.addListener(() => notified++);
+      await settings.update(const AppSettings(showReminderDetails: false));
+      expect(settings.saveFailed, isTrue);
+      expect(settings.value.showReminderDetails, isFalse);
+      store.fail = false;
+      await settings.update(AppSettings.defaults);
+      expect(settings.saveFailed, isFalse);
+      expect(store.value, AppSettings.defaults);
+      expect(notified, greaterThanOrEqualTo(3));
     });
   });
 
@@ -191,6 +233,22 @@ void main() {
       expect(history.highlight, item.id);
     });
 
+    testWidgets('the dialog says when a setting could not be saved', (
+      tester,
+    ) async {
+      final settings = SettingsController(_FailingStore());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: SettingsDialog(settings: settings)),
+        ),
+      );
+      expect(find.textContaining("Couldn't save"), findsNothing);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.textContaining("Couldn't save"), findsOneWidget);
+    });
+
     testWidgets('no Settings entry without a settings scope', (tester) async {
       await tester.pumpWidget(
         MyLittleCrmApp(
@@ -203,6 +261,36 @@ void main() {
       expect(find.text('Settings'), findsNothing);
     });
   });
+}
+
+/// Holds each save until [release] is called, counting overlapping saves.
+class _GatedStore implements SettingsStore {
+  final saved = <AppSettings>[];
+  final _gates = <Completer<void>>[];
+  var running = 0;
+  var maxRunning = 0;
+
+  void release() => _gates.removeAt(0).complete();
+
+  @override
+  Future<AppSettings> load() async => AppSettings.defaults;
+  @override
+  Future<void> save(AppSettings settings) async {
+    running++;
+    if (running > maxRunning) maxRunning = running;
+    final gate = Completer<void>();
+    _gates.add(gate);
+    await gate.future;
+    saved.add(settings);
+    running--;
+  }
+}
+
+class _FlakyStore extends MemorySettingsStore {
+  var fail = false;
+  @override
+  Future<void> save(AppSettings settings) =>
+      fail ? Future.error(StateError('disk full')) : super.save(settings);
 }
 
 class _FailingStore implements SettingsStore {

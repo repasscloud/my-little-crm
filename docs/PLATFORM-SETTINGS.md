@@ -184,7 +184,9 @@ Local preferences (#109) live beside it in `settings.json`, a small JSON
 object written by `JsonFileSettingsStore`
 (`lib/data/local/settings_store_io.dart`). Each save writes `settings.json.tmp`
 and renames it over the old file, so an interrupted save keeps the previous
-settings. A missing or unreadable file gives the defaults rather than an
+settings. Saves run one at a time. Changes made during a save are
+coalesced into one save of the latest value. If a save fails, the Settings
+dialog says the setting lasts only until the app closes. A missing or unreadable file gives the defaults rather than an
 error, and keys an older version does not know are kept when it saves.
 Preferences are not part of the ledger, so exports and imports leave them
 alone. The demo and the web build keep them in memory only.

@@ -33,7 +33,8 @@ Future<SettingsStore> createSettingsStore({
 /// [AppSettings] as a small JSON object in [file].
 ///
 /// Saving writes a temporary file beside it and renames it over [file], so
-/// an interrupted save leaves the previous settings intact. A missing or
+/// an interrupted save leaves the previous settings intact. Saves run one at
+/// a time, in call order, so two never share the temporary file. A missing or
 /// unreadable file gives the defaults. Keys this version does not know are
 /// kept when saving, so a newer version's settings survive a downgrade.
 class JsonFileSettingsStore implements SettingsStore {
@@ -41,6 +42,7 @@ class JsonFileSettingsStore implements SettingsStore {
 
   final File file;
   Map<String, Object?> _raw = const {};
+  Future<void> _last = Future.value();
 
   File get _temp => File('${file.path}.tmp');
 
@@ -62,7 +64,13 @@ class JsonFileSettingsStore implements SettingsStore {
   }
 
   @override
-  Future<void> save(AppSettings settings) async {
+  Future<void> save(AppSettings settings) {
+    final run = _last.then((_) => _write(settings));
+    _last = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _write(AppSettings settings) async {
     final data = {..._raw, ...settings.toJson()};
     await file.parent.create(recursive: true);
     final temp = _temp;
