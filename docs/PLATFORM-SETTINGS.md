@@ -199,6 +199,33 @@ key. On macOS, GitHub release builds are currently ad-hoc signed
 can ask the user to allow an app with a different signature to access it.
 Developer ID or Mac App Store signing with a fixed Team ID avoids this.
 
+### Copies made before a schema upgrade
+
+When an app update raises the database schema version, `AppDatabase.open`
+first copies the file aside in the same folder (#80):
+
+```
+crm.sqlite.pre-v<old version>-<UTC yyyyMMddTHHmmssSSS>Z.bak
+```
+
+Any `crm.sqlite-wal` / `crm.sqlite-shm` files are copied too, as `….bak-wal` /
+`….bak-shm`. The app doesn't enable WAL itself, so normally there are none.
+
+- The version is read through a short read-only connection that is closed
+  before copying, so no write is in progress during the copy.
+- If the copy fails, the upgrade does not run and `crm.sqlite` is untouched.
+  The app shows its startup error with **Try again** (#72).
+- Only the newest 3 copies are kept. Older ones are deleted after a
+  successful copy.
+- To restore one, quit the app and rename the `.bak` file to `crm.sqlite`,
+  replacing the current file. The next launch upgrades it again, and makes a
+  new copy first.
+- This happens only for native files. The web build and the demo use
+  in-memory databases and never make copies.
+
+`test/data/pre_migration_backup_test.dart` covers this on schema 1, 2 and 3
+fixture files.
+
 ## Tests and CI tied to these settings
 
 | Test | What it depends on | Update when |

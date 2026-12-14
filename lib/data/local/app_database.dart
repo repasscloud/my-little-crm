@@ -15,11 +15,22 @@ class AppDatabase {
 
   /// Opens the persistent database (native platforms only; the web build is
   /// in-memory only and throws [UnsupportedError]).
-  static Future<AppDatabase> open({String? path, bool useFfi = false}) async {
+  ///
+  /// Before upgrading an older schema, the file is copied to
+  /// `crm.sqlite.pre-v<old>-<time>.bak` beside it (newest 3 kept); if that
+  /// copy fails, nothing is upgraded (#80). [copyFile] replaces the copy in
+  /// tests. A failed open or upgrade closes its connection and leaves the
+  /// file as it was; it is never reset.
+  static Future<AppDatabase> open({
+    String? path,
+    bool useFfi = false,
+    @visibleForTesting Future<void> Function(String from, String to)? copyFile,
+  }) async {
     final database = await platform.openFileDatabase(
       path,
       fileName: fileName,
       useFfi: useFfi,
+      copyFile: copyFile,
       options: OpenDatabaseOptions(
         version: schemaVersion,
         onConfigure: (db) async {
@@ -46,9 +57,14 @@ class AppDatabase {
   /// storage: tests, and the demo (#30).
   static Future<AppDatabase> inMemory() async {
     final database = await platform.openMemoryDatabase();
-    await _createSchema(database);
-    await database.execute('PRAGMA foreign_keys = ON');
-    await database.execute('PRAGMA recursive_triggers = ON');
+    try {
+      await _createSchema(database);
+      await database.execute('PRAGMA foreign_keys = ON');
+      await database.execute('PRAGMA recursive_triggers = ON');
+    } catch (_) {
+      await database.close();
+      rethrow;
+    }
     return AppDatabase._(database);
   }
 
@@ -649,6 +665,9 @@ class AppDatabase {
     where: "type = 'index' AND name = ?",
     whereArgs: [name],
   )).isNotEmpty;
+
+  @visibleForTesting
+  bool get debugIsOpen => _database.isOpen;
 
   Future<void> close() => _database.close();
 }
