@@ -26,6 +26,21 @@ Future<Database> openFileDatabase(
   bool upgradeBackup = true,
 }) => throw UnsupportedError(_noFiles);
 
+Future<void> snapshotInto(
+  Database source,
+  String target, {
+  required bool useFfi,
+  bool vacuumInto = true,
+}) => throw UnsupportedError(_noFiles);
+
+DatabaseFactory fileDatabaseFactory({required bool useFfi}) =>
+    throw UnsupportedError(_noFiles);
+
+void deleteDatabaseFiles(String path) => throw UnsupportedError(_noFiles);
+
+void renameDatabaseFile(String from, String to) =>
+    throw UnsupportedError(_noFiles);
+
 Future<Database> openMemoryDatabase() =>
     _memoryFactory.openDatabase(inMemoryDatabasePath);
 

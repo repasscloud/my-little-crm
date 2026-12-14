@@ -92,7 +92,8 @@ final _backupName = RegExp(r'\.pre-v(\d+)-(\d{8}T\d{9}Z)\.bak$');
 /// The backup is one self-contained SQLite file: `VACUUM INTO` on a
 /// read-only connection, so anything still in a `-wal` file is included and
 /// no write transaction is open. On SQLite older than 3.27 (Android 7 to 10)
-/// the WAL is checkpointed instead and the file copied. The backup is written
+/// the file and its WAL are copied with no connection open, and the copied
+/// WAL is folded into the copy; the original is not written to. The backup is written
 /// under a temporary name and renamed when complete; if writing fails, the
 /// partial file is removed and the error rethrown, so the upgrade does not run
 /// and the original is untouched.
@@ -128,8 +129,10 @@ Future<String?> backupBeforeUpgrade(
       } else if (vacuumInto && await _vacuumInto(probe, partial.path)) {
         // Written.
       } else {
+        // No connection is open now, so nothing can change while copying.
         await probe.close();
-        await _checkpointedCopy(factory, path, partial.path);
+        await _copyWithLog(path, partial.path);
+        await _foldLog(factory, partial.path);
       }
     } catch (_) {
       if (partial.existsSync()) partial.deleteSync();
@@ -154,26 +157,84 @@ Future<bool> _vacuumInto(Database source, String target) async {
   }
 }
 
-/// Older SQLite: fold any WAL into the main file, close, then copy it.
-Future<void> _checkpointedCopy(
-  DatabaseFactory factory,
-  String path,
-  String target,
-) async {
-  final db = await factory.openDatabase(
+/// Writes a consistent, self-contained copy of the database open on
+/// [source] (the app's only connection to it) to the new file [target] (#44).
+///
+/// `VACUUM INTO` where SQLite has it (3.27 and later). On older SQLite
+/// (Android 7 to 10) the file and its WAL are copied while [source] holds an
+/// exclusive transaction: sqflite queues every other call on the connection
+/// until it ends, and SQLite refuses other writers, so no write can land in
+/// between. The copied WAL is then folded into the copy, which must pass
+/// `integrity_check`. The live file is never written to.
+Future<void> snapshotInto(
+  Database source,
+  String target, {
+  required bool useFfi,
+  bool vacuumInto = true,
+}) async {
+  if (vacuumInto && await _vacuumInto(source, target)) return;
+  try {
+    await source.transaction(
+      (transaction) => _copyWithLog(source.path, target),
+      exclusive: true,
+    );
+    await _foldLog(fileDatabaseFactory(useFfi: useFfi), target);
+  } catch (_) {
+    _deleteWithLog(target);
+    rethrow;
+  }
+}
+
+/// Copies the database file [path] and, if it has one, its `-wal` log to
+/// [target]. Callers make sure nothing writes to [path] meanwhile. The `-shm`
+/// index is not needed: SQLite rebuilds it from the log.
+Future<void> _copyWithLog(String path, String target) async {
+  _deleteWithLog(target);
+  await File(path).copy(target);
+  final wal = File('$path-wal');
+  if (wal.existsSync() && wal.lengthSync() > 0) {
+    await wal.copy('$target-wal');
+  }
+}
+
+/// Folds a copied `-wal` log into the copy at [path], leaves it as one
+/// rollback-journal file, and checks it.
+Future<void> _foldLog(DatabaseFactory factory, String path) async {
+  final copy = await factory.openDatabase(
     path,
     options: OpenDatabaseOptions(singleInstance: false),
   );
   try {
-    await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    await copy.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    await copy.rawQuery('PRAGMA journal_mode = DELETE');
+    final check = await copy.rawQuery('PRAGMA integrity_check');
+    if (check.length != 1 || check.single.values.single != 'ok') {
+      throw StateError('The copied database failed its integrity check');
+    }
   } finally {
-    await db.close();
+    await copy.close();
   }
-  final wal = File('$path-wal');
-  if (wal.existsSync() && wal.lengthSync() > 0) {
-    throw StateError('The database log could not be folded into the backup');
+  for (final suffix in ['-wal', '-shm']) {
+    final left = File('$path$suffix');
+    if (left.existsSync() && left.lengthSync() > 0) {
+      throw StateError('The database log could not be folded into the copy');
+    }
+    if (left.existsSync()) left.deleteSync();
   }
-  await File(path).copy(target);
+}
+
+/// Deletes the database file [path] and any `-wal`, `-shm` or `-journal`
+/// files beside it.
+void deleteDatabaseFiles(String path) => _deleteWithLog(path);
+
+/// Renames the closed, self-contained database file [from] to [to].
+void renameDatabaseFile(String from, String to) => File(from).renameSync(to);
+
+void _deleteWithLog(String path) {
+  for (final suffix in ['', '-wal', '-shm', '-journal']) {
+    final file = File('$path$suffix');
+    if (file.existsSync()) file.deleteSync();
+  }
 }
 
 void _pruneBackups(String path) {

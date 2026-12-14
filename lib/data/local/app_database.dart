@@ -72,9 +72,18 @@ class AppDatabase {
   );
 
   /// Writes a consistent, self-contained copy of the whole database to the
-  /// new file [target] (`VACUUM INTO`): never a copy of the live file (#44).
-  Future<void> vacuumInto(String target) =>
-      _database.execute('VACUUM INTO ?', [target]);
+  /// new file [target]: `VACUUM INTO`, or on SQLite before 3.27 a copy taken
+  /// under an exclusive lock (see `snapshotInto`, #44, #116).
+  Future<void> snapshotInto(String target) => platform.snapshotInto(
+    _database,
+    target,
+    useFfi: useFfi,
+    vacuumInto: !debugNoVacuumInto,
+  );
+
+  /// Test-only: behave like SQLite before 3.27, which has no `VACUUM INTO`.
+  @visibleForTesting
+  bool debugNoVacuumInto = false;
 
   /// Throws a [StateError] unless SQLite's integrity and foreign-key checks
   /// both pass.
@@ -86,6 +95,110 @@ class AppDatabase {
     if ((await _database.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
       throw StateError('The database has records with missing links');
     }
+  }
+
+  /// The derived full-text search table and the triggers that keep it in
+  /// step with `interactions`: FTS5 where SQLite has it, otherwise FTS4.
+  static Future<void> _createSearch(DatabaseExecutor database) async {
+    try {
+      await database.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts5(id UNINDEXED, summary)',
+      );
+    } on DatabaseException {
+      await database.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts4(id, summary)',
+      );
+    }
+    await database.execute(
+      'CREATE TRIGGER interaction_search_insert AFTER INSERT ON interactions BEGIN INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
+    );
+    await database.execute(
+      'CREATE TRIGGER interaction_search_delete AFTER DELETE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; END',
+    );
+    await database.execute(
+      'CREATE TRIGGER interaction_search_update AFTER UPDATE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
+    );
+  }
+
+  /// Rebuilds the database file at [path] when this SQLite cannot load its
+  /// search table, for example an FTS5 table restored on a device whose
+  /// SQLite has only FTS4 (#44). Returns whether it was rebuilt.
+  ///
+  /// Only for a restore candidate, never the live file. A virtual table whose
+  /// module is missing can't be dropped or renamed, and the platforms'
+  /// SQLite builds refuse `writable_schema` edits, so the records are copied
+  /// instead, column for column, into a new file created by the app's own
+  /// schema code (FTS5, else FTS4). The new file's triggers refill the search
+  /// table, which is derived from `interactions`. IDs, dates and every
+  /// column the schema knows are kept as they were.
+  static Future<bool> rebuildUnloadableSearch(
+    String path, {
+    required bool useFfi,
+  }) async {
+    final raw = await platform
+        .fileDatabaseFactory(useFfi: useFfi)
+        .openDatabase(
+          path,
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+    try {
+      try {
+        await raw.rawQuery('SELECT 1 FROM interaction_search LIMIT 1');
+        return false;
+      } on DatabaseException catch (error) {
+        if (!error.toString().contains('no such module')) return false;
+      }
+      // Without them an older schema can be upgraded: no migration touches
+      // the search table itself.
+      for (final trigger in [
+        'interaction_search_insert',
+        'interaction_search_delete',
+        'interaction_search_update',
+      ]) {
+        await raw.execute('DROP TRIGGER IF EXISTS $trigger');
+      }
+    } finally {
+      await raw.close();
+    }
+    final old = await _openFile(path, useFfi: useFfi, upgradeBackup: false);
+    await old.close();
+
+    final rebuilt = '$path.rebuilt';
+    platform.deleteDatabaseFiles(rebuilt);
+    final fresh = await _openFile(
+      rebuilt,
+      useFfi: useFfi,
+      upgradeBackup: false,
+    );
+    try {
+      await fresh.execute('ATTACH DATABASE ? AS old', [path]);
+      await fresh.transaction((transaction) async {
+        for (final table in [
+          'parties',
+          'interactions',
+          'interaction_references',
+        ]) {
+          final columns = [
+            for (final column in await transaction.rawQuery(
+              'PRAGMA main.table_info($table)',
+            ))
+              '"${column['name']}"',
+          ].join(', ');
+          await transaction.execute(
+            'INSERT INTO main.$table ($columns) SELECT $columns FROM old.$table',
+          );
+        }
+      });
+      await fresh.execute('DETACH DATABASE old');
+    } catch (_) {
+      await fresh.close();
+      platform.deleteDatabaseFiles(rebuilt);
+      rethrow;
+    }
+    await fresh.close();
+    platform.deleteDatabaseFiles(path);
+    platform.renameDatabaseFile(rebuilt, path);
+    return true;
   }
 
   /// Throws a [StateError] unless this database has every table, column,
@@ -226,24 +339,7 @@ class AppDatabase {
       summary TEXT NOT NULL, timestamp TEXT NOT NULL, created_at TEXT NOT NULL,
       method TEXT NOT NULL, contact_name TEXT, commitment TEXT,
       follow_up_due_at TEXT, follow_up_status TEXT)''');
-    try {
-      await database.execute(
-        'CREATE VIRTUAL TABLE interaction_search USING fts5(id UNINDEXED, summary)',
-      );
-    } on DatabaseException {
-      await database.execute(
-        'CREATE VIRTUAL TABLE interaction_search USING fts4(id, summary)',
-      );
-    }
-    await database.execute(
-      'CREATE TRIGGER interaction_search_insert AFTER INSERT ON interactions BEGIN INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
-    );
-    await database.execute(
-      'CREATE TRIGGER interaction_search_delete AFTER DELETE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; END',
-    );
-    await database.execute(
-      'CREATE TRIGGER interaction_search_update AFTER UPDATE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
-    );
+    await _createSearch(database);
     await database.execute(
       'CREATE TABLE interaction_references (interaction_id TEXT NOT NULL REFERENCES interactions(id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (interaction_id, value))',
     );

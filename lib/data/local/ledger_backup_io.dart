@@ -43,7 +43,7 @@ class LocalLedgerBackup implements LedgerBackup {
     final folder = await Directory.systemTemp.createTemp('crm-backup-');
     try {
       final snapshot = '${folder.path}/${BackupManifest.databaseName}';
-      await _database.vacuumInto(snapshot);
+      await _database.snapshotInto(snapshot);
       // Count from the snapshot itself, so the manifest matches the file.
       final copy = await AppDatabase.open(
         path: snapshot,
@@ -97,7 +97,7 @@ class LocalLedgerBackup implements LedgerBackup {
 
       // Keep the current ledger, as one self-contained file.
       final kept = _keptPath(live);
-      await _database.vacuumInto(kept);
+      await _database.snapshotInto(kept);
       try {
         await _database.replaceFile(() async {
           _deleteSidecars(live);
@@ -139,6 +139,24 @@ class LocalLedgerBackup implements LedgerBackup {
     if (version != manifest.schemaVersion ||
         version < 1 ||
         version > AppDatabase.schemaVersion) {
+      throw const BackupFormatException(
+        'This backup file is incomplete or damaged.',
+      );
+    }
+    // A backup made where SQLite has FTS5 restored where it has only FTS4:
+    // rebuild the derived search table, in the candidate only. The reverse
+    // (FTS4 into an FTS5 build) loads as it is.
+    try {
+      await AppDatabase.rebuildUnloadableSearch(
+        candidate,
+        useFfi: _database.useFfi,
+      );
+    } on Object catch (error, stackTrace) {
+      logError(
+        'Restore: the search index could not be rebuilt',
+        error,
+        stackTrace,
+      );
       throw const BackupFormatException(
         'This backup file is incomplete or damaged.',
       );

@@ -401,6 +401,197 @@ void main() {
     expect(await target.service.searchInteractions('zqxchanged'), isEmpty);
   });
 
+  group('on SQLite without VACUUM INTO (before 3.27, #116)', () {
+    /// A ledger in WAL mode, as Android uses, whose newest writes are still
+    /// only in `crm.sqlite-wal`.
+    Future<({AppDatabase db, CrmService service, LocalLedgerBackup backup})>
+    walLedger(String path) async {
+      await Directory(File(path).parent.path).create(recursive: true);
+      final raw = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await raw.rawQuery('PRAGMA journal_mode = WAL');
+      await raw.close();
+      final ledger = await _ledger(path);
+      ledger.db.debugNoVacuumInto = true;
+      return ledger;
+    }
+
+    Future<List<Map<String, Object?>>> rowsIn(
+      List<int> file,
+      String sql,
+    ) async {
+      final path =
+          '${dir.path}/inspect-${DateTime.now().microsecondsSinceEpoch}';
+      await File(path).writeAsBytes(_unzip(file).database);
+      final db = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      try {
+        return await db.rawQuery(sql);
+      } finally {
+        await db.close();
+      }
+    }
+
+    test(
+      'a backup includes what is still only in the WAL and restores',
+      () async {
+        final path = '${dir.path}/wal/crm.sqlite';
+        final ledger = await walLedger(path);
+        await _add(ledger.service, 'Acme Insurance', 'Premium disputed');
+        await _add(ledger.service, 'Énergie Locale', 'Meter read booked');
+        expect(File('$path-wal').lengthSync(), greaterThan(0));
+        final walBefore = await File('$path-wal').readAsBytes();
+
+        final file = await ledger.service.createBackup();
+
+        // The live file and its log were only read.
+        expect(await File('$path-wal').readAsBytes(), walBefore);
+        expect(await rowsIn(file, 'PRAGMA journal_mode'), [
+          {'journal_mode': 'delete'},
+        ], reason: 'one self-contained file');
+        await target.service.restoreBackup(file);
+        expect(await _json(target.service), await _json(ledger.service));
+        expect(
+          Directory('${dir.path}/wal').listSync().map((e) => e.path),
+          isNot(contains(contains('.bak'))),
+        );
+      },
+    );
+
+    test('the pre-restore copy is one complete file', () async {
+      final path = '${dir.path}/wal/crm.sqlite';
+      final ledger = await walLedger(path);
+      await _add(ledger.service, 'Harbour Council', 'Rates notice queried');
+      final before = await _json(ledger.service);
+      expect(File('$path-wal').lengthSync(), greaterThan(0));
+
+      await ledger.service.restoreBackup(backup);
+
+      expect(await _json(ledger.service), sourceJson);
+      final kept = Directory('${dir.path}/wal')
+          .listSync()
+          .map((e) => e.path)
+          .where((p) => p.contains('.pre-restore-'))
+          .toList();
+      expect(kept, hasLength(1), reason: 'no -wal or -shm beside it');
+      final copy = '${dir.path}/kept-alone.sqlite';
+      File(kept.single).copySync(copy);
+      final previous = await _ledger(copy);
+      expect(await _json(previous.service), before);
+    });
+
+    test(
+      'a write racing the copy is either wholly in it or wholly out',
+      () async {
+        final ledger = await walLedger('${dir.path}/wal/crm.sqlite');
+        await _add(ledger.service, 'Acme Insurance', 'Before');
+        for (var round = 0; round < 5; round++) {
+          final backingUp = ledger.service.createBackup();
+          await Future.wait([
+            for (var i = 0; i < 3; i++)
+              _add(ledger.service, 'Acme Insurance', 'Race $round.$i'),
+          ]);
+          final file = await backingUp;
+          final interactions =
+              (await rowsIn(
+                    file,
+                    'SELECT COUNT(*) AS n FROM interactions',
+                  )).single['n']!
+                  as int;
+          final references =
+              (await rowsIn(
+                    file,
+                    'SELECT COUNT(*) AS n FROM interaction_references',
+                  )).single['n']!
+                  as int;
+          final indexed =
+              (await rowsIn(
+                    file,
+                    'SELECT COUNT(*) AS n FROM interaction_search',
+                  )).single['n']!
+                  as int;
+          final total = await ledger.service.interactions.count();
+          expect(interactions, inInclusiveRange(1 + round * 3, total));
+          // Every interaction came with its reference and its search row.
+          expect(references, interactions);
+          expect(indexed, interactions);
+          expect(_unzip(file).manifest['counts'], {
+            'parties': 1,
+            'interactions': interactions,
+          });
+        }
+      },
+    );
+  });
+
+  group('a search index this SQLite cannot load', () {
+    /// Makes the search table at [path] declare a module this SQLite lacks,
+    /// as an FTS5 table looks on a device whose SQLite has only FTS4.
+    Future<void> useMissingModule(String path) async {
+      final raw = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await raw.execute('PRAGMA writable_schema = ON');
+      await raw.rawUpdate(
+        "UPDATE sqlite_master SET sql = 'CREATE VIRTUAL TABLE interaction_search USING nosuchmodule(id, summary)' WHERE name = 'interaction_search'",
+      );
+      await raw.execute('PRAGMA writable_schema = OFF');
+      await raw.close();
+    }
+
+    test('is rebuilt in the candidate, and the restore succeeds with search '
+        'working', () async {
+      final path = '${dir.path}/fts/crm.sqlite';
+      final ledger = await _ledger(path);
+      await _add(ledger.service, 'Acme Insurance', 'Premium disputed');
+      await _add(ledger.service, 'Énergie Locale', 'Meter read booked');
+      final expected = await _json(ledger.service);
+      await ledger.db.close();
+      await useMissingModule(path);
+      final file = await wrapDatabase(path);
+      final source = await File(path).readAsBytes();
+
+      await target.service.restoreBackup(file);
+
+      expect(await _json(target.service), expected);
+      expect(await target.service.searchInteractions('premium'), hasLength(1));
+      expect(await target.service.searchInteractions('meter'), hasLength(1));
+      await _add(target.service, 'Acme Insurance', 'Renewal confirmed');
+      expect(await target.service.searchInteractions('renewal'), hasLength(1));
+      expect(
+        await File(path).readAsBytes(),
+        source,
+        reason: 'source untouched',
+      );
+    });
+
+    test('is rebuilt before an older schema is upgraded', () async {
+      final legacy = '${dir.path}/legacy-fts.sqlite';
+      await writeLegacyDatabase(legacy, version: 2);
+      await useMissingModule(legacy);
+      await target.service.restoreBackup(await wrapDatabase(legacy));
+      expect(await target.service.searchInteractions('premium'), isNotEmpty);
+    });
+
+    test('a loadable index is left as it is', () async {
+      final path = '${dir.path}/ok.sqlite';
+      final ledger = await _ledger(path);
+      await _add(ledger.service, 'Acme Insurance', 'Premium disputed');
+      await ledger.db.close();
+      final before = await File(path).readAsBytes();
+      expect(
+        await AppDatabase.rebuildUnloadableSearch(path, useFfi: true),
+        isFalse,
+      );
+      expect(await File(path).readAsBytes(), before);
+    });
+  });
+
   test('a failure mid-swap rolls back to the original ledger', () async {
     target.backup.debugFailpoint = (point) {
       if (point == 'swapped') throw StateError('injected');

@@ -47,9 +47,27 @@ tool and opened with `sqlite3` if the app is ever unavailable.
 
 The snapshot is written with `VACUUM INTO` from the app's own open
 connection into a temporary file. The result is one self-contained file
-with no `-wal`/`-shm` sidecars, as of a single point in time. The live
-file is never copied. The temporary file is deleted once the archive has
-been built. The archive is then saved with the platform's save picker.
+with no `-wal`/`-shm` sidecars, as of a single point in time. The temporary
+file is deleted once the archive has been built. The archive is then saved
+with the platform's save picker.
+
+### SQLite older than 3.27 (Android 7–10, #116)
+
+These versions have no `VACUUM INTO`, so the app falls back:
+
+1. It opens an exclusive transaction on its own (only) connection. sqflite
+   queues every other call on that connection until the transaction ends,
+   and SQLite refuses any other writer.
+2. Inside that transaction it copies `crm.sqlite` and, if present, its
+   `-wal` log. A write therefore lands either wholly before the copy or
+   wholly after it.
+3. The copied log is folded into the copy (`wal_checkpoint(TRUNCATE)`,
+   then `journal_mode = DELETE`), and the copy must pass
+   `integrity_check`.
+
+The live file and its log are only read. The pre-restore copy (step 4
+below) uses the same fallback. So does the pre-upgrade backup, which runs
+before any connection is open.
 
 ## Restoring
 
@@ -65,7 +83,25 @@ Nothing live is touched until every check has passed:
    beside the live file, so the final step is a rename): its
    `user_version` must match the manifest. An older schema is upgraded
    there by the normal migrations, with no pre-upgrade copy, since the
-   backup file itself is the original. Then:
+   backup file itself is the original.
+
+   Before that, if this device's SQLite can't load the file's search table,
+   the table is rebuilt in the candidate. An example is a backup from a
+   SQLite with FTS5 restored on one that has only FTS4. The search table is
+   derived from `interactions`, so no record changes:
+
+   - its triggers are dropped;
+   - its schema row is removed with `PRAGMA writable_schema`, because a
+     virtual table whose module is missing can't be dropped and owns no
+     pages;
+   - its leftover shadow tables are dropped;
+   - the table and triggers are recreated by the app's schema code (FTS5,
+     else FTS4) and refilled from `interactions`.
+
+   The reverse case, FTS4 restored into a SQLite with FTS5, loads as it
+   is.
+
+   Then:
    - `PRAGMA integrity_check` and `PRAGMA foreign_key_check` must pass.
    - **Schema:** the file must have every table, column, index and
      trigger, and the search table, that a newly created database has. The
@@ -125,6 +161,15 @@ databases. It covers:
 - older schemas 1 to 3, upgraded in the temporary file;
 - a missing search table, trigger, column or index, and a trigger that
   writes to a missing table, each refused with the live ledger untouched;
+- a search table whose module this SQLite lacks, rebuilt in the candidate
+  (also before an older schema is upgraded), with search working after the
+  restore;
+- the fallback for SQLite without `VACUUM INTO` (forced with
+  `AppDatabase.debugNoVacuumInto`) on a WAL-mode ledger:
+  - the backup includes rows that are only in the WAL;
+  - the pre-restore copy is one complete file;
+  - writes racing a backup are wholly in it or wholly out, with
+    references and search rows matching;
 - a SQLite file that isn't a ledger, and a ledger that fails validation;
 - a failure injected mid-swap that rolls back with the original data and
   connection intact;

@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:sqflite/sqflite.dart' as sqlite;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show OpenDatabaseOptions, databaseFactoryFfi, sqfliteFfiInit;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,6 +223,8 @@ void main() {
     }
 
     final (sourceDb, source) = await open('source/crm.sqlite');
+    // The fallback for SQLite before 3.27, as Android 7–10 would take it.
+    sourceDb.debugNoVacuumInto = true;
     await source.createInteraction(
       const CreateInteractionCommand(
         partyName: 'Acme Insurance',
@@ -232,10 +236,40 @@ void main() {
     final expected = (await source.snapshot()).toJson();
     await sourceDb.close();
 
+    // A search table this SQLite can't load is rebuilt on restore.
+    final odd = '${directory.path}/odd.sqlite';
+    final (oddDb, oddService) = await open('odd.sqlite');
+    await oddService.createInteraction(
+      const CreateInteractionCommand(partyName: 'Odd', summary: 'Rebuilt'),
+    );
+    await oddDb.close();
+    // Native SQLite refuses writable_schema edits, so the unloadable module
+    // is made with FFI SQLite, which allows them; the rebuild then runs on
+    // native SQLite.
+    sqfliteFfiInit();
+    final raw = await databaseFactoryFfi.openDatabase(
+      odd,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    await raw.execute('PRAGMA writable_schema = ON');
+    await raw.rawUpdate(
+      "UPDATE sqlite_master SET sql = 'CREATE VIRTUAL TABLE interaction_search USING nosuchmodule(id, summary)' WHERE name = 'interaction_search'",
+    );
+    await raw.execute('PRAGMA writable_schema = OFF');
+    await raw.close();
+    expect(
+      await AppDatabase.rebuildUnloadableSearch(odd, useFfi: false),
+      isTrue,
+    );
+    final (rebuiltDb, rebuilt) = await open('odd.sqlite');
+    expect(await rebuilt.searchInteractions('rebuilt'), hasLength(1));
+    await rebuiltDb.close();
+
     final (targetDb, target) = await open('target/crm.sqlite');
     await target.createInteraction(
       const CreateInteractionCommand(partyName: 'Other', summary: 'Replaced'),
     );
+    targetDb.debugNoVacuumInto = true;
     await target.restoreBackup(file);
     expect((await target.snapshot()).toJson(), expected);
     expect(await target.searchInteractions('prem disp'), hasLength(1));
