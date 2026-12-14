@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:pdf/pdf.dart' show PdfTooBigPageException;
+import 'package:pdf/pdf.dart' show PdfPageFormat, PdfTooBigPageException;
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/clock.dart';
@@ -160,8 +160,10 @@ class HistoryExportService {
     final party = await _party(partyId);
     final section = partySection(party, await _history(partyId));
     _ensurePdfTextIsSupported([section]);
+    final (regular, bold) = await _loadFonts();
     final bytes = await renderPdf(
-      font: await _loadFont(),
+      font: regular,
+      boldFont: bold,
       sections: [section],
       generatedAt: clock.now().toUtc().toIso8601String(),
       contents: false,
@@ -180,11 +182,8 @@ class HistoryExportService {
     final sections = ledgerSections(snapshot.parties, snapshot.interactions);
     _ensurePdfTextIsSupported(sections, nameParties: true);
     final generatedAt = snapshot.generatedAt.toUtc().toIso8601String();
-    final bytes = await _renderOffThread(
-      await _loadFont(),
-      sections,
-      generatedAt,
-    );
+    final (regular, bold) = await _loadFonts();
+    final bytes = await _renderOffThread(regular, bold, sections, generatedAt);
     return ExportDocument(
       'my-little-crm-report-${generatedAt.substring(0, 10)}.pdf',
       bytes,
@@ -195,18 +194,27 @@ class HistoryExportService {
   // which has no isolates (#30). Static so only these arguments are sent.
   static Future<Uint8List> _renderOffThread(
     ByteData font,
+    ByteData boldFont,
     List<PdfPartySection> sections,
     String generatedAt,
   ) => compute(_renderLedgerJob, (
     font: font,
+    boldFont: boldFont,
     sections: sections,
     generatedAt: generatedAt,
   ), debugLabel: 'ledger-pdf');
 
   static Future<Uint8List> _renderLedgerJob(
-    ({ByteData font, List<PdfPartySection> sections, String generatedAt}) job,
+    ({
+      ByteData font,
+      ByteData boldFont,
+      List<PdfPartySection> sections,
+      String generatedAt,
+    })
+    job,
   ) async => renderPdf(
     font: job.font,
+    boldFont: job.boldFont,
     sections: job.sections,
     generatedAt: job.generatedAt,
     contents: true,
@@ -241,8 +249,13 @@ class HistoryExportService {
   /// [PdfPageLimitException] instead of writing a truncated file.
   static const maxPagesPerParty = 10000;
 
-  Future<ByteData> _loadFont() =>
-      rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
+  /// The regular face for text and the bold face for metadata labels (#59).
+  /// Both are Noto Sans 2.008 with the same character map, so the glyph check
+  /// below holds for either.
+  Future<(ByteData, ByteData)> _loadFonts() async => (
+    await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+    await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
+  );
 
   /// The text of one party's history, exactly as the PDF prints it.
   @visibleForTesting
@@ -254,16 +267,23 @@ class HistoryExportService {
       PdfEntry(
         heading: '${pdfDateTime(i.timestamp)} - ${i.method.name}',
         summary: i.summary,
-        contact: i.contactName == null ? null : 'Contact: ${i.contactName}',
+        contact: i.contactName == null
+            ? null
+            : PdfField('Contact', i.contactName!),
         references: i.referenceNumbers.isEmpty
             ? null
-            : 'References: ${i.referenceNumbers.join(', ')}',
-        commitment: i.commitment == null ? null : 'Commitment: ${i.commitment}',
+            : PdfField('References', i.referenceNumbers.join(', ')),
+        commitment: i.commitment == null
+            ? null
+            : PdfField('Commitment', i.commitment!),
         followUp: i.followUp == null
             ? null
-            : 'Follow-up: ${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.name})',
-        record:
-            'Record: ${i.id}\nCreated: ${i.createdAt.toUtc().toIso8601String()}',
+            : PdfField(
+                'Follow-up',
+                '${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.name})',
+              ),
+        record: PdfField('Record', i.id),
+        created: PdfField('Created', i.createdAt.toUtc().toIso8601String()),
       ),
   ]);
 
@@ -275,14 +295,17 @@ class HistoryExportService {
   @visibleForTesting
   static Future<Uint8List> renderPdf({
     required ByteData font,
+    required ByteData boldFont,
     required List<PdfPartySection> sections,
     required String generatedAt,
     required bool contents,
     int maxPages = maxPagesPerParty,
   }) async {
-    final ttf = pw.Font.ttf(font);
     final document = pw.Document(
-      theme: pw.ThemeData.withFont(base: ttf, bold: ttf),
+      theme: pw.ThemeData.withFont(
+        base: pw.Font.ttf(font),
+        bold: pw.Font.ttf(boldFont),
+      ),
     );
     if (contents) {
       document.addPage(
@@ -363,12 +386,50 @@ class HistoryExportService {
     for (final e in section.entries) ...[
       pw.Header(level: 1, text: e.heading),
       pw.Text(e.summary, overflow: pw.TextOverflow.span),
-      for (final line in [e.contact, e.references, e.commitment])
-        if (line != null) pw.Text(line, overflow: pw.TextOverflow.span),
-      if (e.followUp != null) pw.Paragraph(text: e.followUp),
-      pw.Paragraph(text: e.record),
+      for (final field in [e.contact, e.references, e.commitment])
+        if (field != null) _metadataLine(field),
+      if (e.followUp != null)
+        pw.Padding(
+          padding: _paragraphGap,
+          child: _metadataLine(e.followUp!, paragraph: true),
+        ),
+      // Record and Created were one two-line paragraph; keep its spacing.
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: _paragraphLineSpacing),
+        child: _metadataLine(e.record, paragraph: true),
+      ),
+      pw.Padding(
+        padding: _paragraphGap,
+        child: _metadataLine(e.created, paragraph: true),
+      ),
     ],
   ];
+
+  // pw.Paragraph's bottom margin and line spacing, for metadata lines that
+  // used to be paragraphs.
+  static const _paragraphGap = pw.EdgeInsets.only(
+    bottom: 5.0 * PdfPageFormat.mm,
+  );
+  static const _paragraphLineSpacing = 5.0;
+
+  /// One metadata line: the label and its colon in bold, the value regular.
+  /// The value may wrap or hold newlines; long lines flow onto the next page.
+  static pw.Widget _metadataLine(PdfField field, {bool paragraph = false}) =>
+      pw.RichText(
+        overflow: pw.TextOverflow.span,
+        text: pw.TextSpan(
+          style: paragraph
+              ? const pw.TextStyle(lineSpacing: _paragraphLineSpacing)
+              : null,
+          children: [
+            pw.TextSpan(
+              text: '${field.label}: ',
+              style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            ),
+            pw.TextSpan(text: field.value),
+          ],
+        ),
+      );
 
   /// Shown before a ledger PDF export and printed on its first page.
   static const reportNotice =
@@ -444,29 +505,44 @@ class PdfPartySection {
   }
 }
 
-/// One interaction as the PDF prints it; optional lines are null when absent.
+/// A metadata line of a PDF entry: a known label (bold) and its value
+/// (regular). Labels come from the code, never from splitting user text.
+class PdfField {
+  const PdfField(this.label, this.value);
+  final String label, value;
+
+  /// The line as printed, e.g. `Record: 9a86...`.
+  String get text => '$label: $value';
+}
+
+/// One interaction as the PDF prints it; optional fields are null when absent.
 class PdfEntry {
   const PdfEntry({
     required this.heading,
     required this.summary,
     required this.record,
+    required this.created,
     this.contact,
     this.references,
     this.commitment,
     this.followUp,
   });
-  final String heading, summary, record;
-  final String? contact, references, commitment, followUp;
+  final String heading, summary;
+  final PdfField record, created;
+  final PdfField? contact, references, commitment, followUp;
 
-  List<String> get lines => [
-    heading,
-    summary,
+  /// Every metadata field present, in printed order.
+  List<PdfField> get fields => [
     ?contact,
     ?references,
     ?commitment,
     ?followUp,
     record,
+    created,
   ];
+
+  /// Every line of text printed for this entry, in order.
+  List<String> get lines => [heading, summary, for (final f in fields) f.text];
 }
 
 /// One party's history needs more than [maxPages] pages, so the export
