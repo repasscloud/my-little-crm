@@ -147,7 +147,12 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
           return Card(
             child: ListTile(
               selected: entry.interaction.id == widget.selectedId,
-              leading: CircleAvatar(child: Icon(entry.interaction.method.icon)),
+              leading: CircleAvatar(
+                child: Icon(
+                  entry.interaction.method.icon,
+                  semanticLabel: entry.interaction.method.label,
+                ),
+              ),
               onTap: () => widget.onOpen(entry),
               // The locale date can be long ("Thu, Nov 12 10:30 AM"), so it
               // shares the title row instead of squeezing the text column.

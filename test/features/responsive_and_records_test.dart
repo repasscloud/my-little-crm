@@ -5,6 +5,7 @@ import 'package:my_little_crm/core/clock.dart';
 import 'package:my_little_crm/domain/crm_service.dart';
 import 'package:my_little_crm/domain/models.dart';
 import 'package:my_little_crm/domain/repositories.dart';
+import 'package:my_little_crm/features/export/export_file_names.dart';
 import 'package:my_little_crm/features/export/history_export_service.dart';
 import 'package:my_little_crm/features/export/ledger_transfer.dart';
 import 'package:my_little_crm/features/interactions/interaction_editor.dart';
@@ -343,7 +344,12 @@ void main() {
       final file = await LedgerTransfer(service).build();
       expect(file.parties, 2);
       expect(file.interactions, 3);
-      expect(file.name, 'my-little-crm-export-2026-11-15.json');
+      // Dated by the local day of the service clock (#86).
+      expect(
+        file.name,
+        'my-little-crm-export-'
+        '${exportFileDate(DateTime.utc(2026, 11, 15, 12))}.json',
+      );
     });
   });
 }

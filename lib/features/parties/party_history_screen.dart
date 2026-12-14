@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../export/export_progress.dart';
 import '../export/history_export_service.dart';
 import '../interactions/interaction_editor.dart';
 
@@ -106,21 +107,27 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   Future<void> _export(BuildContext context, String format) async {
     final exporter = HistoryExportService(
       service,
+      clock: service.clock,
       dateFormat: AppDateFormat.of(context),
     );
     try {
       final document = format == 'PDF'
-          ? await exporter.exportPdf(party.id)
+          ? await withExportProgress(
+              context,
+              'Creating PDF…',
+              () => exporter.exportPdf(party.id),
+            )
           : await exporter.exportJson(party.id);
       final saved = await exporter.save(document);
       if (context.mounted && saved) _message('History exported');
     } catch (error) {
-      _message(
-        error is StateError &&
-                error.message == HistoryExportService.unsupportedPdfTextMessage
-            ? HistoryExportService.unsupportedPdfTextMessage
-            : 'Could not export history. Please try again.',
-      );
+      _message(switch (error) {
+        StateError(:final message)
+            when message == HistoryExportService.unsupportedPdfTextMessage =>
+          message,
+        PdfPageLimitException(:final message) => message,
+        _ => 'Could not export history. Please try again.',
+      });
     }
   }
 
@@ -334,14 +341,14 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
                   title: Text(item.summary),
                   subtitle: Text(
                     [
-                      '${format.dateTime(item.timestamp)} · ${item.method.name}',
+                      '${format.dateTime(item.timestamp)} · ${item.method.label}',
                       if (item.contactName != null) item.contactName!,
                       ...item.referenceNumbers,
                       if (item.commitment != null) item.commitment!,
                       if (item.followUp != null)
                         'Follow-up '
                             '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                            ': ${item.followUp!.status.name}',
+                            ': ${item.followUp!.status.label}',
                     ].join('\n'),
                   ),
                   trailing: item.followUp?.status == FollowUpStatus.completed

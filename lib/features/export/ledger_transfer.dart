@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/ledger.dart';
+import 'export_file_names.dart';
+import 'export_progress.dart';
 import 'history_export_service.dart';
 
 /// "Export everything" and its matching import (#37): a stopgap for moving to
@@ -23,9 +25,8 @@ class LedgerTransfer {
 
   Future<ExportedLedger> build() async {
     final snapshot = await service.snapshot();
-    final day = snapshot.generatedAt.toUtc().toIso8601String().substring(0, 10);
     return ExportedLedger(
-      'my-little-crm-export-$day.json',
+      'my-little-crm-export-${exportFileDate(snapshot.generatedAt)}.json',
       Uint8List.fromList(utf8.encode(snapshot.toJson())),
       parties: snapshot.parties.length,
       interactions: snapshot.interactions.length,
@@ -106,39 +107,22 @@ class LedgerTransfer {
     );
     if (ok != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
-    // A large ledger takes a while; the layout itself runs off the UI thread.
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 24),
-                Expanded(child: Text('Creating PDF report…')),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
     ExportDocument? file;
     try {
-      file = await exporter.exportLedgerPdf();
+      // A large ledger takes a while; the layout runs off the UI thread.
+      file = await withExportProgress(
+        context,
+        'Creating PDF report…',
+        exporter.exportLedgerPdf,
+      );
     } on StateError catch (error) {
       say(error.message);
     } on PdfPageLimitException catch (error) {
       say(error.message);
     } catch (_) {
       say('Could not create the PDF. Please try again.');
-    } finally {
-      navigator.pop();
     }
     if (file == null) return;
     try {

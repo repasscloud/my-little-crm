@@ -5,6 +5,27 @@ enum CommunicationMethod { phone, email, sms, letter, chat, other }
 
 enum FollowUpStatus { open, completed }
 
+/// The one place a method's name is turned into text for people (#85): the
+/// editor, lists, search and both PDFs. JSON and the database keep [Enum.name].
+extension CommunicationMethodLabel on CommunicationMethod {
+  String get label => switch (this) {
+    CommunicationMethod.phone => 'Phone',
+    CommunicationMethod.email => 'Email',
+    CommunicationMethod.sms => 'SMS',
+    CommunicationMethod.letter => 'Letter',
+    CommunicationMethod.chat => 'Chat',
+    CommunicationMethod.other => 'Other',
+  };
+}
+
+/// A follow-up status as text for people (#85); storage keeps [Enum.name].
+extension FollowUpStatusLabel on FollowUpStatus {
+  String get label => switch (this) {
+    FollowUpStatus.open => 'Open',
+    FollowUpStatus.completed => 'Completed',
+  };
+}
+
 /// Where an open follow-up sits relative to "now" (#34).
 enum FollowUpUrgency { overdue, today, upcoming }
 

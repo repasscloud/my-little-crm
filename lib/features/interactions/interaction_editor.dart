@@ -366,7 +366,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                         children: [
                           Icon(value.icon, size: 20),
                           const SizedBox(width: 12),
-                          Text(value.name),
+                          Text(value.label),
                         ],
                       ),
                     ),

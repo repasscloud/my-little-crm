@@ -103,7 +103,7 @@ class _Result extends StatelessWidget {
           Text(item.summary),
           Text(
             '${AppDateFormat.of(context).dateTime(item.timestamp)} · '
-            '${item.method.name}',
+            '${item.method.label}',
           ),
         ],
       ),

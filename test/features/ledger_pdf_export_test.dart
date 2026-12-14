@@ -9,8 +9,9 @@ import 'package:my_little_crm/domain/models.dart';
 import 'package:my_little_crm/features/export/history_export_service.dart';
 
 Future<CrmService> _ledger({int parties = 3, int perParty = 4}) async {
+  // Local noon, so the report's local date is 16 Nov in every time zone.
   final service = CrmService.inMemory(
-    clock: FixedClock(DateTime.utc(2026, 11, 16)),
+    clock: FixedClock(DateTime(2026, 11, 16, 12).toUtc()),
   );
   // Created out of name order, so the report has to sort them.
   for (final name in [

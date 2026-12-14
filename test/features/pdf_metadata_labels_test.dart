@@ -118,7 +118,11 @@ void main() {
     expect(lines[1].value, 'INV-0098812, CASE-${'7' * 60}');
     expect(lines[2].value, startsWith('Retention team to call'));
     expect(lines[2].value, contains('\nSecond line: '));
-    expect(lines[3].value, '2026-11-16T04:30:00.000Z (open)');
+    // A readable local date and label; Record and Created stay ISO (#85).
+    expect(
+      lines[3].value,
+      '${exporter.pdfDateTime(DateTime.utc(2026, 11, 16, 4, 30))} (Open)',
+    );
     expect(lines[4].value, _longUuid);
     expect(lines[5].value, '2026-10-15T01:30:00.000Z');
     expect(lines[6].value, 'bare-record');
@@ -142,7 +146,7 @@ void main() {
       'Contact: Leo (online chat)',
       'References: INV-0098812, CASE-${'7' * 60}',
       'Commitment: ${_full(party.id).commitment}',
-      'Follow-up: 2026-11-16T04:30:00.000Z (open)',
+      'Follow-up: ${exporter.pdfDateTime(DateTime.utc(2026, 11, 16, 4, 30))} (Open)',
       'Record: $_longUuid',
       'Created: 2026-10-15T01:30:00.000Z',
     ]);
