@@ -118,7 +118,10 @@ class _EditorRoute extends PopupRoute<void> {
                   onClosing: () {
                     if (!isCurrent) return;
                     final editor = _editorKey.currentState;
-                    if (editor != null && editor.dirty) {
+                    if (editor != null && editor.saving) {
+                      // A save is in progress: it closes the editor itself.
+                      controller!.forward();
+                    } else if (editor != null && editor.dirty) {
                       // Unsaved changes: slide back up and ask first.
                       controller!.forward();
                       editor.confirmDiscard();
@@ -191,7 +194,28 @@ class _InteractionEditorState extends State<InteractionEditor> {
     due,
     dueHasTime,
     method,
+    // Re-picking a completed follow-up's date reopens it on save (#71).
+    _followUpStatus,
   ];
+
+  /// The status the follow-up gets on save.
+  FollowUpStatus get _followUpStatus =>
+      widget.existing?.followUp?.status == FollowUpStatus.completed &&
+          !reopeningFollowUp
+      ? FollowUpStatus.completed
+      : FollowUpStatus.open;
+
+  /// Closes this editor's own route once a save or delete is done, even if
+  /// something was opened above it meanwhile.
+  void _close() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.pop(context);
+    } else {
+      route.navigator!.removeRoute(route);
+    }
+  }
 
   /// Whether closing now would lose changes.
   bool get dirty {
@@ -206,7 +230,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
 
   /// Asks before throwing away unsaved changes, then closes if confirmed.
   Future<void> confirmDiscard() async {
-    if (_confirming) return;
+    if (_confirming || saving) return;
     _confirming = true;
     final discard = await showDialog<bool>(
       context: context,
@@ -277,11 +301,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
           : FollowUp(
               dueAt: due!.toUtc(),
               hasTime: dueHasTime,
-              status:
-                  existing?.followUp?.status == FollowUpStatus.completed &&
-                      !reopeningFollowUp
-                  ? FollowUpStatus.completed
-                  : FollowUpStatus.open,
+              status: _followUpStatus,
             );
       final referenceNumbers = references.text.split(',');
       if (existing == null) {
@@ -322,7 +342,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
           ),
         );
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) _close();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -357,9 +377,11 @@ class _InteractionEditorState extends State<InteractionEditor> {
     if (confirmed != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final service = widget.service;
+    // Closing is blocked until the delete is done, as for a save.
+    setState(() => saving = true);
     try {
       final deleted = await service.deleteInteraction(existing.id);
-      if (mounted) Navigator.pop(context);
+      if (mounted) _close();
       if (deleted == null) return;
       messenger.showSnackBar(
         SnackBar(
@@ -382,7 +404,10 @@ class _InteractionEditorState extends State<InteractionEditor> {
       );
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Could not delete. Please try again.');
+        setState(() {
+          saving = false;
+          error = 'Could not delete. Please try again.';
+        });
       }
     }
   }
@@ -417,7 +442,9 @@ class _InteractionEditorState extends State<InteractionEditor> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        // While a save or delete is in progress nothing closes the editor;
+        // it closes itself when done.
+        if (didPop || saving) return;
         if (dirty) {
           confirmDiscard();
         } else {

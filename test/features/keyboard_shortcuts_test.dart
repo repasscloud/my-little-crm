@@ -27,15 +27,16 @@ Future<CrmService> _service() async {
   final service = CrmService.inMemory(
     clock: FixedClock(DateTime(2026, 11, 15, 12)),
   );
-  for (final (party, summary) in [
-    ('Northwind Energy', 'Disputed the bill'),
-    ('Bluegum Insurance', 'Claim lodged'),
+  // Distinct times, so the home list's order (newest first) is fixed.
+  for (final (party, summary, hour) in [
+    ('Northwind Energy', 'Disputed the bill', 10),
+    ('Bluegum Insurance', 'Claim lodged', 9),
   ]) {
     await service.createInteraction(
       CreateInteractionCommand(
         partyName: party,
         summary: summary,
-        timestamp: DateTime(2026, 11, 14, 9),
+        timestamp: DateTime(2026, 11, 14, hour),
       ),
     );
   }
