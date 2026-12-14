@@ -100,6 +100,63 @@ void main() {
     expect(find.text(newestFirst.first.summary).hitTestable(), findsOneWidget);
   });
 
+  testWidgets('a highlight below a very tall row is revealed, and a short '
+      'history starts at its first row', (tester) async {
+    final service = CrmService.inMemory(clock: FixedClock(DateTime.utc(2026)));
+    final party = await service.parties.findOrCreate('Acme');
+    Interaction item(int i, {int references = 0}) => Interaction(
+      id: 'i$i',
+      partyId: party.id,
+      summary: 'Call $i',
+      timestamp: DateTime.utc(2020).add(Duration(hours: i)),
+      createdAt: DateTime.utc(2020),
+      referenceNumbers: [for (var r = 0; r < references; r++) 'R-$i-$r'],
+    );
+    // The newest record is far taller than the screen and its cache.
+    await service.interactions.saveAll([
+      for (var i = 0; i < 30; i++) item(i, references: i == 29 ? 120 : 0),
+    ]);
+    Future<void> show(InteractionId highlight) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartyHistoryScreen(
+            service: service,
+            party: party,
+            highlight: highlight,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show('i28'); // index 1, right under the tall row
+    expect(find.text('Call 28').hitTestable(), findsOneWidget);
+    expect(_tile(tester, 'Call 28').selected, isTrue);
+
+    // A history that fits on screen is shown from the top.
+    final short = await service.parties.findOrCreate('Brief');
+    await service.interactions.saveAll([
+      for (var i = 0; i < 3; i++) item(100 + i).copyWith(partyId: short.id),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PartyHistoryScreen(
+          service: service,
+          party: short,
+          highlight: 'i100',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final summary in ['Call 100', 'Call 101', 'Call 102']) {
+      expect(find.text(summary).hitTestable(), findsOneWidget);
+    }
+    expect(
+      tester.getTopLeft(find.byType(ListTile).first).dy,
+      tester.getTopLeft(find.byType(CustomScrollView)).dy,
+    );
+  });
+
   testWidgets('an edit refreshes the lazy history in place', (tester) async {
     final (service, party, newestFirst) = await _ledger();
     final target = newestFirst[2500];

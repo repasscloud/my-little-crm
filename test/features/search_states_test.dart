@@ -15,6 +15,7 @@ const _debounce = Duration(milliseconds: 250);
 /// Holds every search until the test completes it, recording each request.
 class _HeldSearch extends MemoryInteractionRepository {
   final requests = <String>[];
+  final cursors = <SearchCursor?>[];
   final pending = <Completer<List<SearchEntry>>>[];
   @override
   Future<List<SearchEntry>> search(
@@ -23,6 +24,7 @@ class _HeldSearch extends MemoryInteractionRepository {
     SearchCursor? after,
   }) {
     requests.add(query);
+    cursors.add(after);
     final completer = Completer<List<SearchEntry>>();
     pending.add(completer);
     return completer.future;
@@ -197,6 +199,41 @@ void main() {
     await tester.pump();
     expect(find.text('Refund agreed'), findsOneWidget);
     expect(find.text('Could not search. Please try again.'), findsNothing);
+  });
+
+  testWidgets('no page loads from the old cursor while a refresh is in '
+      'flight', (tester) async {
+    final search = _HeldSearch();
+    final service = _service(search);
+    await _pump(tester, service, pageSize: 20);
+    await tester.enterText(find.byType(TextField), 'refund');
+    await tester.pump(_debounce);
+    search.pending.single.complete([
+      for (var i = 0; i < 20; i++) _entry('Old refund $i'),
+    ]);
+    await tester.pump();
+    expect(search.requests, hasLength(1)); // the next page is off screen
+
+    // A change elsewhere refreshes the results; meanwhile the user scrolls to
+    // the end of the stale rows.
+    await service.createInteraction(
+      const CreateInteractionCommand(partyName: 'Acme', summary: 'Other'),
+    );
+    expect(search.requests, hasLength(2));
+    await tester.drag(find.byType(ListView), const Offset(0, -5000));
+    await tester.pump();
+    await tester.pump();
+    expect(search.requests, hasLength(2), reason: 'stale cursor not used');
+
+    search.pending[1].complete([
+      for (var i = 0; i < 20; i++) _entry('New refund $i'),
+    ]);
+    await tester.pump();
+    await tester.drag(find.byType(ListView), const Offset(0, -5000));
+    await tester.pump();
+    await tester.pump();
+    expect(search.requests, hasLength(3));
+    expect(search.cursors.last?.id, 'New refund 19');
   });
 
   testWidgets('an edit re-runs the current query at once', (tester) async {

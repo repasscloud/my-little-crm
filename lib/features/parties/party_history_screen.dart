@@ -364,7 +364,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
 /// out every row before it. Instead the highlighted row's index splits the
 /// list in two around a centre sliver: the rows from the highlight on grow
 /// down from a point near the top of the viewport, and the earlier rows grow
-/// up above it. Only the rows on screen are ever built.
+/// up above it. Only the rows on screen are ever built, and the highlight is
+/// on screen however tall the rows before it are.
 class _HistoryList extends StatefulWidget {
   const _HistoryList({
     required this.items,
@@ -382,13 +383,13 @@ class _HistoryListState extends State<_HistoryList> {
   /// Where the highlighted row sits, as a fraction of the viewport height.
   static const _anchor = 0.3;
 
-  /// No history row is shorter than this, which bounds how many rows can
-  /// lie above the anchor.
-  static const _minRowHeight = 56.0;
-
   final _controller = ScrollController();
+  final _before = GlobalKey();
   var _center = GlobalKey();
-  final _highlighted = GlobalKey();
+
+  /// Set once the whole list is measured to fit on screen: then it is shown
+  /// from the top, which also shows the highlight.
+  var _fits = false;
   late Map<InteractionId, int> _indexOf = _index(widget.items);
 
   static Map<InteractionId, int> _index(List<Interaction> items) => {
@@ -404,11 +405,16 @@ class _HistoryListState extends State<_HistoryList> {
   @override
   void didUpdateWidget(covariant _HistoryList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final oldIndex = _indexOf[oldWidget.highlight];
     if (!identical(oldWidget.items, widget.items)) {
       _indexOf = _index(widget.items);
     }
-    if (oldWidget.highlight != widget.highlight) {
+    if (oldWidget.highlight != widget.highlight ||
+        _indexOf[widget.highlight] != oldIndex ||
+        (_fits && widget.items.length > oldWidget.items.length)) {
+      // A new highlight, or it moved, or a list that fitted has grown.
       _center = GlobalKey();
+      _fits = false;
       _settle(reset: true);
     }
   }
@@ -420,8 +426,7 @@ class _HistoryListState extends State<_HistoryList> {
   }
 
   /// After the next layout: start from the (new) highlight if [reset], then
-  /// close any gap below the last row and bring a top-of-list highlight fully
-  /// into view.
+  /// close any gap above the first row or below the last.
   void _settle({required bool reset}) {
     if (widget.highlight == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -432,20 +437,24 @@ class _HistoryListState extends State<_HistoryList> {
         _settle(reset: false);
         return;
       }
-      final center =
-          _center.currentContext?.findRenderObject() as RenderSliver?;
-      final after = center?.geometry?.scrollExtent;
-      final below = position.viewportDimension * (1 - _anchor);
-      if (after != null && after < below) position.jumpTo(after - below);
-      final row = _highlighted.currentContext;
-      if (row != null) {
-        final box = row.findRenderObject()! as RenderBox;
-        final viewport = RenderAbstractViewport.of(box);
-        final top = viewport.getOffsetToReveal(box, 0).offset;
-        final bottom = viewport.getOffsetToReveal(box, 1).offset;
-        if (position.pixels > top || position.pixels < bottom) {
-          Scrollable.ensureVisible(row, alignment: _anchor);
-        }
+      if (_fits || (_indexOf[widget.highlight] ?? 0) == 0) return;
+      double? extent(GlobalKey key) =>
+          (key.currentContext?.findRenderObject() as RenderSliver?)
+              ?.geometry
+              ?.scrollExtent;
+      // Each extent is exact whenever it is shorter than the space it has.
+      final before = extent(_before);
+      final after = extent(_center);
+      if (before == null || after == null) return;
+      final viewport = position.viewportDimension;
+      final above = viewport * _anchor;
+      if (before + after <= viewport) {
+        setState(() => _fits = true);
+        _settle(reset: true);
+      } else if (before < above) {
+        position.jumpTo(above - before);
+      } else if (after < viewport - above) {
+        position.jumpTo(after - (viewport - above));
       }
     });
   }
@@ -454,10 +463,7 @@ class _HistoryListState extends State<_HistoryList> {
     final item = widget.items[index];
     return KeyedSubtree(
       key: ValueKey(item.id),
-      child: KeyedSubtree(
-        key: item.id == widget.highlight ? _highlighted : null,
-        child: widget.itemBuilder(context, item),
-      ),
+      child: widget.itemBuilder(context, item),
     );
   }
 
@@ -469,37 +475,30 @@ class _HistoryListState extends State<_HistoryList> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Near the top, the plain list already shows the highlight; splitting
-      // there would leave a gap above the first row.
-      final split = _indexOf[widget.highlight] ?? 0;
-      final centred =
-          split * _minRowHeight > constraints.maxHeight * _anchor &&
-          widget.items.length * _minRowHeight > constraints.maxHeight;
-      final start = centred ? split : 0;
-      return CustomScrollView(
-        controller: _controller,
-        center: _center,
-        anchor: centred ? _anchor : 0,
-        slivers: [
-          SliverList.builder(
-            itemCount: start,
-            findChildIndexCallback: (key) =>
-                _findChild(key, start: start, up: true),
-            itemBuilder: (context, i) => _row(context, start - 1 - i),
-          ),
-          SliverList.builder(
-            key: _center,
-            itemCount: widget.items.length - start,
-            findChildIndexCallback: (key) =>
-                _findChild(key, start: start, up: false),
-            itemBuilder: (context, i) => _row(context, start + i),
-          ),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final start = _fits ? 0 : _indexOf[widget.highlight] ?? 0;
+    return CustomScrollView(
+      controller: _controller,
+      center: _center,
+      anchor: start > 0 ? _anchor : 0,
+      slivers: [
+        SliverList.builder(
+          key: _before,
+          itemCount: start,
+          findChildIndexCallback: (key) =>
+              _findChild(key, start: start, up: true),
+          itemBuilder: (context, i) => _row(context, start - 1 - i),
+        ),
+        SliverList.builder(
+          key: _center,
+          itemCount: widget.items.length - start,
+          findChildIndexCallback: (key) =>
+              _findChild(key, start: start, up: false),
+          itemBuilder: (context, i) => _row(context, start + i),
+        ),
+      ],
+    );
+  }
 }
 
 class _RenameDialog extends StatefulWidget {

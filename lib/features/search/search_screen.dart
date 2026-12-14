@@ -52,6 +52,10 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loadingMore = false;
   bool _loadMoreFailed = false;
 
+  /// Set while a refresh replaces the shown rows: their cursor is stale, so
+  /// no further page may start from it until the new rows arrive.
+  bool _refreshing = false;
+
   @override
   void initState() {
     super.initState();
@@ -82,7 +86,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ? _Status.initial
             : _Status.cleared;
         _query = '';
-        _hasMore = _loadingMore = _loadMoreFailed = false;
+        _hasMore = _loadingMore = _loadMoreFailed = _refreshing = false;
       });
       return;
     }
@@ -95,6 +99,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final text = _controller.text;
     if (text.trim().isEmpty) return;
     _debounce?.cancel();
+    _refreshing = true;
     final limit = _entries.length > widget.pageSize
         ? _entries.length
         : widget.pageSize;
@@ -118,7 +123,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _query = query;
         _status = page.isEmpty ? _Status.noMatches : _Status.results;
         _hasMore = page.length == size;
-        _loadingMore = _loadMoreFailed = false;
+        _loadingMore = _loadMoreFailed = _refreshing = false;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
@@ -126,13 +131,14 @@ class _SearchScreenState extends State<SearchScreen> {
         _entries.clear();
         _query = query;
         _status = _Status.error;
-        _hasMore = _loadingMore = _loadMoreFailed = false;
+        _hasMore = _loadingMore = _loadMoreFailed = _refreshing = false;
       });
     }
   }
 
   Future<void> _loadMore() async {
     if (_status != _Status.results ||
+        _refreshing ||
         !_hasMore ||
         _loadingMore ||
         _loadMoreFailed) {
