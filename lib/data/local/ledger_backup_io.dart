@@ -159,8 +159,10 @@ class LocalLedgerBackup implements LedgerBackup {
     try {
       try {
         await opened.checkIntegrity();
-      } on StateError catch (error, stackTrace) {
-        logError('Restore: integrity check failed', error, stackTrace);
+        await opened.checkSchema();
+        await opened.checkWritable();
+      } on Object catch (error, stackTrace) {
+        logError('Restore: the database is not usable', error, stackTrace);
         throw const BackupFormatException(
           'This backup file is incomplete or damaged.',
         );

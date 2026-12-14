@@ -88,6 +88,101 @@ class AppDatabase {
     }
   }
 
+  /// Throws a [StateError] unless this database has every table, column,
+  /// index, trigger and the search table that a newly created database at
+  /// [schemaVersion] has. Extra objects are allowed, and the search table may
+  /// be FTS5 or FTS4. Used before a restore replaces the live ledger (#44).
+  Future<void> checkSchema() async {
+    final canonical = await inMemory();
+    try {
+      final expected = await _schemaObjects(canonical._database);
+      final actual = await _schemaObjects(_database);
+      for (final MapEntry(key: object, value: columns) in expected.entries) {
+        final found = actual[object];
+        if (found == null) {
+          throw StateError('The database has no $object');
+        }
+        final missing = columns.difference(found);
+        if (missing.isNotEmpty) {
+          throw StateError('$object has no ${missing.join(', ')}');
+        }
+      }
+    } finally {
+      await canonical.close();
+    }
+  }
+
+  /// Schema objects by `type name`, with each table's column names. SQLite's
+  /// own objects and the search table's FTS shadow tables (which differ
+  /// between FTS5 and FTS4) are left out.
+  static Future<Map<String, Set<String>>> _schemaObjects(Database db) async {
+    final objects = <String, Set<String>>{};
+    for (final row in await db.rawQuery(
+      'SELECT type, name FROM sqlite_master',
+    )) {
+      final type = row['type']! as String;
+      final name = row['name']! as String;
+      if (name.startsWith('sqlite_')) continue;
+      if (type == 'table' && name.startsWith('interaction_search_')) continue;
+      objects['$type $name'] = type == 'table'
+          ? {
+              for (final column in await db.rawQuery(
+                'PRAGMA table_info("${name.replaceAll('"', '""')}")',
+              ))
+                column['name']! as String,
+            }
+          : const {};
+    }
+    return objects;
+  }
+
+  /// Saves, finds, changes and deletes a synthetic interaction through the
+  /// app's own write path, inside a transaction that is always rolled back.
+  /// Throws if any step fails, for example a trigger that names a missing
+  /// table (#44).
+  Future<void> checkWritable() async {
+    const id = 'restore-write-check-6f1d0b8e';
+    final now = DateTime.utc(2000);
+    try {
+      await _database.transaction((transaction) async {
+        await _insertParty(
+          Party(id: id, name: '$id party', createdAt: now),
+          transaction,
+        );
+        final item = await _insertInteraction(
+          transaction,
+          Interaction(
+            id: id,
+            partyId: id,
+            summary: 'zqxwritecheck',
+            timestamp: now,
+            createdAt: now,
+            contactName: 'Check',
+            referenceNumbers: const ['ZQX-CHECK'],
+            followUp: FollowUp(dueAt: now),
+          ),
+        );
+        await _update(transaction, item.copyWith(summary: 'zqxchanged'));
+        final found = await transaction.rawQuery(
+          'SELECT id FROM interaction_search WHERE interaction_search MATCH ?',
+          ['zqxchanged'],
+        );
+        if (found.length != 1) {
+          throw StateError('The search index does not follow changes');
+        }
+        await transaction.delete(
+          'interactions',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await transaction.delete('parties', where: 'id = ?', whereArgs: [id]);
+        throw const _RollBack();
+      });
+    } on _RollBack {
+      return;
+    }
+  }
+
   /// Closes the connection, runs [swap] (which replaces the file at
   /// [filePath]), then reopens the file, upgrading it if needed. Repositories
   /// keep working on the new connection (#44). If reopening fails the
@@ -884,4 +979,9 @@ class AppDatabase {
   bool get debugIsOpen => _database.isOpen;
 
   Future<void> close() => _database.close();
+}
+
+/// Thrown to roll back [AppDatabase.checkWritable]'s transaction.
+class _RollBack implements Exception {
+  const _RollBack();
 }

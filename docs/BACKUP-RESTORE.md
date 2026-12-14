@@ -65,10 +65,20 @@ Nothing live is touched until every check has passed:
    beside the live file, so the final step is a rename): its
    `user_version` must match the manifest. An older schema is upgraded
    there by the normal migrations, with no pre-upgrade copy, since the
-   backup file itself is the original. `PRAGMA integrity_check` and
-   `PRAGMA foreign_key_check` must pass. Then the ledger is read and given
-   the same validation as importing an export (#63), and the counts must
-   match the manifest.
+   backup file itself is the original. Then:
+   - `PRAGMA integrity_check` and `PRAGMA foreign_key_check` must pass.
+   - **Schema:** the file must have every table, column, index and
+     trigger, and the search table, that a newly created database has. The
+     reference database is built in memory by the app's own schema code.
+     Extra objects are allowed. The search table may be FTS5 or FTS4, and
+     its FTS shadow tables are not compared.
+   - **Write path:** a synthetic party and interaction (with a reference
+     and a follow-up) are saved, found through search, changed and deleted
+     with the app's own write code, inside a transaction that is always
+     rolled back. This catches a file that has every object but a broken
+     trigger.
+   - The ledger is read and given the same validation as importing an
+     export (#63), and the counts must match the manifest.
 4. **Keep the current ledger:** `VACUUM INTO`
    `crm.sqlite.pre-restore-<yyyyMMddTHHmmssSSS>Z.bak` beside it. It is one
    self-contained file. The newest 3 are kept.
@@ -113,6 +123,8 @@ databases. It covers:
 - another format, a newer format or schema, and a schema or counts that
   don't match the file;
 - older schemas 1 to 3, upgraded in the temporary file;
+- a missing search table, trigger, column or index, and a trigger that
+  writes to a missing table, each refused with the live ledger untouched;
 - a SQLite file that isn't a ledger, and a ledger that fails validation;
 - a failure injected mid-swap that rolls back with the original data and
   connection intact;

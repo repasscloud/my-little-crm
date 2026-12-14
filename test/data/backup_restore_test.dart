@@ -345,6 +345,62 @@ void main() {
     await expectTargetUnchanged();
   });
 
+  // Structurally valid SQLite files that pass integrity, foreign-key and
+  // ledger checks but could not be written to (Codex review of #115).
+  final broken = <String, List<String>>{
+    'a missing search table': ['DROP TABLE interaction_search'],
+    'a missing trigger': ['DROP TRIGGER interaction_search_update'],
+    'a missing column': [
+      'ALTER TABLE interactions DROP COLUMN follow_up_has_time',
+    ],
+    'a missing index': ['DROP INDEX interactions_follow_up'],
+    'a trigger that writes to a missing table': [
+      'DROP TRIGGER interaction_search_insert',
+      'CREATE TRIGGER interaction_search_insert AFTER INSERT ON interactions '
+          'BEGIN INSERT INTO gone(id) VALUES(new.id); END',
+    ],
+  };
+  for (final MapEntry(key: name, value: sql) in broken.entries) {
+    test(
+      'refuses a ledger with $name and leaves the live ledger untouched',
+      () async {
+        final path = '${dir.path}/broken/crm.sqlite';
+        final ledger = await _ledger(path);
+        await _add(ledger.service, 'Acme Insurance', 'Premium disputed');
+        await ledger.db.close();
+        final raw = await databaseFactoryFfi.openDatabase(
+          path,
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+        for (final statement in sql) {
+          await raw.execute(statement);
+        }
+        await raw.close();
+        final file = await wrapDatabase(path);
+        final before = await File(path).readAsBytes();
+
+        await expectLater(
+          target.service.restoreBackup(file),
+          throwsA(
+            isA<BackupFormatException>().having(
+              (e) => e.message,
+              'message',
+              'This backup file is incomplete or damaged.',
+            ),
+          ),
+        );
+        await expectTargetUnchanged();
+        expect(await File(path).readAsBytes(), before);
+      },
+    );
+  }
+
+  test('the write check leaves no trace in a restored ledger', () async {
+    await target.service.restoreBackup(backup);
+    expect(await _json(target.service), sourceJson);
+    expect(await target.service.searchInteractions('zqxchanged'), isEmpty);
+  });
+
   test('a failure mid-swap rolls back to the original ledger', () async {
     target.backup.debugFailpoint = (point) {
       if (point == 'swapped') throw StateError('injected');
