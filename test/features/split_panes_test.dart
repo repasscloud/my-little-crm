@@ -181,6 +181,71 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (name, padding) in const [
+    ('trailing', FakeViewPadding(right: 24)),
+    ('leading', FakeViewPadding(left: 24)),
+  ]) {
+    testWidgets('a hinge with a $name safe inset still carries the divider', (
+      tester,
+    ) async {
+      final service = await _service();
+      await _start(tester, service, const Size(1200, 800));
+      await _window(
+        tester,
+        const Size(1200, 800),
+        padding: padding,
+        features: [_hinge(const Rect.fromLTWH(650, 0, 20, 800))],
+      );
+      await tester.tap(_note(29).first);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(RecentInteractionsList)).right, 650);
+      expect(tester.getRect(find.byType(PartyHistoryScreen)).left, 670);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('right to left: the list sits on the leading (right) side of '
+      'the hinge', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    const windowPadding = EdgeInsets.only(left: 24); // trailing in RTL
+    await tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(
+          size: const Size(1200, 800),
+          padding: windowPadding,
+          displayFeatures: [_hinge(const Rect.fromLTWH(530, 0, 20, 800))],
+        ),
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Row(
+            children: [
+              const SizedBox(
+                width: extendedRailWidth,
+              ), // the rail, on the right
+              Expanded(
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  right: false,
+                  child: ListDetailPanes(
+                    windowPadding: windowPadding,
+                    list: const SizedBox.expand(key: Key('list')),
+                    detail: const SizedBox.expand(key: Key('detail')),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.getRect(find.byKey(const Key('list'))).left, 550);
+    expect(tester.getRect(find.byKey(const Key('detail'))).right, 530);
+    expect(tester.getRect(find.byKey(const Key('detail'))).left, 24);
+  });
+
   testWidgets('an off-centre fold moves the divider or collapses to one pane', (
     tester,
   ) async {

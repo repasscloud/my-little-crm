@@ -219,7 +219,10 @@ class _AppShellState extends State<AppShell> {
     required Widget list,
     required Widget? detail,
     required String placeholder,
-  }) => _ListDetail(
+  }) => ListDetailPanes(
+    // Taken here, above the content's SafeArea, which removes the trailing
+    // inset from the MediaQuery the panes see.
+    windowPadding: MediaQuery.paddingOf(context),
     list: list,
     detail:
         detail ??
@@ -438,7 +441,7 @@ class _ShellLayout {
   });
 
   /// Lays out a window [width] wide. The panes are planned with the rail's
-  /// nominal width; [_ListDetail] then splits the space actually left.
+  /// nominal width; [ListDetailPanes] then splits the space actually left.
   factory _ShellLayout.of(BuildContext context, double width) {
     final sizeClass = WindowSizeClass.of(width);
     if (sizeClass != WindowSizeClass.expanded) {
@@ -458,7 +461,12 @@ class _ShellLayout {
             contentWidth,
             fold: fold == null
                 ? null
-                : _leading(fold, contentLeft, contentWidth, rtl),
+                : foldFromLeadingEdge(
+                    fold,
+                    contentLeft,
+                    contentWidth,
+                    rtl: rtl,
+                  ),
           ) !=
           null;
     }
@@ -480,54 +488,4 @@ class _ShellLayout {
   final WindowSizeClass sizeClass;
   final bool extendedRail;
   final bool twoPane;
-}
-
-/// [fold] (window coordinates) relative to the leading edge of a content
-/// area at [left] that is [width] wide.
-Rect _leading(Rect fold, double left, double width, bool rtl) => rtl
-    ? Rect.fromLTRB(
-        left + width - fold.right,
-        fold.top,
-        left + width - fold.left,
-        fold.bottom,
-      )
-    : fold.translate(-left, 0);
-
-/// A list and its detail side by side, sized by [splitPanes] from the space
-/// actually available, with the divider on a vertical fold or hinge.
-class _ListDetail extends StatelessWidget {
-  const _ListDetail({required this.list, required this.detail});
-  final Widget list;
-  final Widget detail;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final window = MediaQuery.sizeOf(context).width;
-      final padding = MediaQuery.paddingOf(context);
-      final rtl = Directionality.of(context) == TextDirection.rtl;
-      // The content area reaches the window's trailing safe edge.
-      final left = rtl ? padding.left : window - padding.right - width;
-      final windowFold = verticalFold(MediaQuery.displayFeaturesOf(context));
-      final fold = windowFold == null
-          ? null
-          : _leading(windowFold, left, width, rtl);
-      final split =
-          splitPanes(width, fold: fold) ??
-          splitPanes(width) ??
-          // Narrower than planned (a wide rail at large text): share it.
-          PaneSplit(
-            listWidth: (width - paneDividerWidth) / 2,
-            gap: paneDividerWidth,
-          );
-      return Row(
-        children: [
-          SizedBox(width: split.listWidth, child: list),
-          VerticalDivider(width: split.gap),
-          Expanded(child: detail),
-        ],
-      );
-    },
-  );
 }
