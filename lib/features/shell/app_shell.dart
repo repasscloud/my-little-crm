@@ -283,6 +283,7 @@ class _AppShellState extends State<AppShell> {
             service: service,
             selectedId: expanded ? _state.selectedInteraction : null,
             onOpen: _openInteraction,
+            onCreate: () => editInteraction(context, service),
           ),
         );
         if (!expanded) return list;

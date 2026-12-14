@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../core/date_format.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../interactions/interaction_editor.dart';
+import '../interactions/timeline_meta.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, required this.service, this.controller});
@@ -74,22 +76,41 @@ class _SearchScreenState extends State<SearchScreen> {
           decoration: const InputDecoration(
             labelText: 'Search conversations',
             prefixIcon: Icon(Icons.search),
-            border: OutlineInputBorder(),
           ),
         ),
       ),
-      if (_error != null) Text(_error!),
-      Expanded(
-        child: ListView(
-          children: [
-            for (final item in _results)
-              _Result(
-                key: ValueKey('${item.id}/${item.partyId}'),
-                item: item,
-                service: widget.service,
-              ),
-          ],
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+          child: ErrorText(_error!),
         ),
+      Expanded(
+        child: _query.trim().isEmpty
+            ? const EmptyView(
+                icon: Icons.manage_search,
+                title: 'Search your records',
+                message:
+                    'Find conversations by party, summary, contact, reference '
+                    'number or commitment.',
+              )
+            : _results.isEmpty && _error == null
+            ? EmptyView(
+                icon: Icons.search_off,
+                title: 'No matches',
+                message:
+                    'Nothing matches "${_query.trim()}". Check the '
+                    'spelling or try fewer words.',
+              )
+            : ListView(
+                children: [
+                  for (final item in _results)
+                    _Result(
+                      key: ValueKey('${item.id}/${item.partyId}'),
+                      item: item,
+                      service: widget.service,
+                    ),
+                ],
+              ),
       ),
     ],
   );
@@ -103,15 +124,21 @@ class _Result extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<Party?>(
     future: service.parties.get(item.partyId),
     builder: (context, snapshot) => ListTile(
-      title: Text(snapshot.data?.name ?? 'Unknown party'),
+      // Party, then what was said, then when and how (#70).
+      title: Text(
+        snapshot.data?.name ?? 'Unknown party',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.summary),
+          const SizedBox(height: AppSpace.xs),
           Text(
-            '${AppDateFormat.of(context).dateTime(item.timestamp)} · '
-            '${item.method.name}',
+            item.summary,
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           ),
+          const SizedBox(height: AppSpace.xs),
+          TimelineMeta(interaction: item),
         ],
       ),
       onTap: snapshot.data == null

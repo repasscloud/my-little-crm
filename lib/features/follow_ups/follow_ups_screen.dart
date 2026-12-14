@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 
@@ -63,55 +64,59 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   @override
   Widget build(BuildContext context) => FutureBuilder<_FollowUpData>(
     future: _items,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Could not load follow-ups. Please try again.'),
-              TextButton(onPressed: _refresh, child: const Text('Retry')),
-            ],
-          ),
-        );
-      }
-      if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      final data = snapshot.data!;
-      if (data.items.isEmpty) {
-        return const Center(child: Text('No outstanding follow-ups'));
-      }
-      final now = widget.service.clock.now();
-      final groups = {
-        for (final urgency in FollowUpUrgency.values)
-          urgency:
-              data.items
-                  .where((i) => i.followUp!.urgency(now) == urgency)
-                  .toList()
-                ..sort(
-                  (a, b) => a.followUp!.effectiveDueAt.compareTo(
-                    b.followUp!.effectiveDueAt,
-                  ),
-                ),
-      };
-      return ListView(
-        children: [
-          for (final MapEntry(key: urgency, value: items) in groups.entries)
-            if (items.isNotEmpty) ...[
-              _SectionHeader(urgency: urgency, count: items.length),
-              for (final item in items)
-                _FollowUpTile(
-                  item: item,
-                  partyName: data.partyNames[item.partyId] ?? 'Unknown party',
-                  urgency: urgency,
-                  onComplete: _complete,
-                ),
-            ],
-        ],
-      );
-    },
+    builder: (context, snapshot) =>
+        StateSwitcher(child: _content(context, snapshot)),
   );
+
+  Widget _content(BuildContext context, AsyncSnapshot<_FollowUpData> snapshot) {
+    if (snapshot.hasError) {
+      return ErrorView(
+        message: 'Could not load follow-ups. Please try again.',
+        onRetry: _refresh,
+      );
+    }
+    if (!snapshot.hasData) {
+      return const LoadingView(label: 'Loading follow-ups');
+    }
+    final data = snapshot.data!;
+    if (data.items.isEmpty) {
+      return const EmptyView(
+        icon: Icons.task_alt,
+        title: 'No outstanding follow-ups',
+        message:
+            "You're all caught up. Follow-ups you add to an interaction "
+            'appear here, grouped by when they are due.',
+      );
+    }
+    final now = widget.service.clock.now();
+    final groups = {
+      for (final urgency in FollowUpUrgency.values)
+        urgency:
+            data.items
+                .where((i) => i.followUp!.urgency(now) == urgency)
+                .toList()
+              ..sort(
+                (a, b) => a.followUp!.effectiveDueAt.compareTo(
+                  b.followUp!.effectiveDueAt,
+                ),
+              ),
+    };
+    return ListView(
+      children: [
+        for (final MapEntry(key: urgency, value: items) in groups.entries)
+          if (items.isNotEmpty) ...[
+            _SectionHeader(urgency: urgency, count: items.length),
+            for (final item in items)
+              _FollowUpTile(
+                item: item,
+                partyName: data.partyNames[item.partyId] ?? 'Unknown party',
+                urgency: urgency,
+                onComplete: _complete,
+              ),
+          ],
+      ],
+    );
+  }
 }
 
 extension FollowUpUrgencyLabel on FollowUpUrgency {

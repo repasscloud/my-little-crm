@@ -72,7 +72,8 @@ void main() {
     await _start(tester, service, 390);
     expect(find.byType(NavigationBar), findsOneWidget);
 
-    _listPosition(tester).jumpTo(500);
+    _listPosition(tester).jumpTo(700);
+    // Far enough down that "Note 20" sits mid-screen, clear of the FAB.
     await tester.pumpAndSettle();
     await tester.tap(find.text('Note 20'));
     await tester.pumpAndSettle();
@@ -95,11 +96,11 @@ void main() {
     expect(find.text('Note 20'), findsNWidgets(2)); // list + detail
     expect(_selected(tester, find.text('Note 20').first), isTrue);
     expect(_selected(tester, find.text('Note 20').last), isTrue);
-    expect(_listPosition(tester).pixels, 500);
+    expect(_listPosition(tester).pixels, 700);
 
     await _resize(tester, 900);
     expect(_histories(), 1);
-    expect(_listPosition(tester).pixels, 500);
+    expect(_listPosition(tester).pixels, 700);
 
     // Narrow again: the same record is pushed once, Back returns to the list.
     await _resize(tester, 599);
@@ -118,7 +119,7 @@ void main() {
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       0,
     );
-    expect(_listPosition(tester).pixels, 500);
+    expect(_listPosition(tester).pixels, 700);
 
     // Back cleared the selection, so widening shows the placeholder.
     await _resize(tester, 900);

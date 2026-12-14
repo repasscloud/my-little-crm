@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/reveal_selected.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'party_history_screen.dart';
@@ -53,50 +55,75 @@ class _PartyListScreenState extends State<PartyListScreen> {
   Widget build(BuildContext context) => FutureBuilder<List<Party>>(
     future: _parties,
     builder: (context, snapshot) {
+      final Widget body;
       if (snapshot.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Could not load parties. Please try again.'),
-              TextButton(onPressed: _refresh, child: const Text('Retry')),
-            ],
-          ),
+        body = ErrorView(
+          key: const ValueKey('error'),
+          message: 'Could not load parties. Please try again.',
+          onRetry: _refresh,
+        );
+      } else if (!snapshot.hasData) {
+        body = const LoadingView(
+          key: ValueKey('loading'),
+          label: 'Loading parties',
+        );
+      } else if (snapshot.data!.isEmpty) {
+        body = const EmptyView(
+          key: ValueKey('empty'),
+          icon: Icons.people_outline,
+          title: 'No parties yet',
+          message:
+              'A party is a company or person you deal with. It appears here '
+              'when you record an interaction with it.',
+        );
+      } else {
+        body = KeyedSubtree(
+          key: const ValueKey('list'),
+          child: _list(context, snapshot.data!),
         );
       }
-      if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.data!.isEmpty) {
-        return const Center(child: Text('No parties yet'));
-      }
-      return ListView(
-        children: [
-          for (final party in snapshot.data!)
-            RevealSelected(
-              selected: party.id == widget.selectedId,
-              child: ListTile(
-                title: Text(party.name),
-                selected: party.id == widget.selectedId,
-                trailing: widget.showChevron ?? widget.onSelect == null
-                    ? const Icon(Icons.chevron_right)
-                    : null,
-                onTap: () {
-                  if (widget.onSelect != null) {
-                    widget.onSelect!(party);
-                    return;
-                  }
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          PartyHistoryScreen(service: service, party: party),
-                    ),
-                  );
-                },
+      return StateSwitcher(child: body);
+    },
+  );
+
+  Widget _list(BuildContext context, List<Party> parties) => ListView(
+    padding: const EdgeInsets.all(AppSpace.s),
+    children: [
+      for (final party in parties)
+        RevealSelected(
+          selected: party.id == widget.selectedId,
+          child: ListTile(
+            leading: ExcludeSemantics(
+              child: CircleAvatar(
+                child: Text(
+                  party.name.isEmpty
+                      ? '?'
+                      : party.name.characters.first.toUpperCase(),
+                ),
               ),
             ),
-        ],
-      );
-    },
+            title: Text(
+              party.name,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            selected: party.id == widget.selectedId,
+            trailing: widget.showChevron ?? widget.onSelect == null
+                ? const Icon(Icons.chevron_right)
+                : null,
+            onTap: () {
+              if (widget.onSelect != null) {
+                widget.onSelect!(party);
+                return;
+              }
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      PartyHistoryScreen(service: service, party: party),
+                ),
+              );
+            },
+          ),
+        ),
+    ],
   );
 }
