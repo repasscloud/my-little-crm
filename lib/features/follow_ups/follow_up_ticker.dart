@@ -6,11 +6,15 @@ import '../../core/clock.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 
-/// Open follow-ups and the party names they show.
+/// Open follow-ups, recently completed ones and the party names they show.
 class FollowUpData {
-  const FollowUpData(this.items, this.partyNames);
+  const FollowUpData(this.items, this.partyNames, {this.completed = const []});
   final List<Interaction> items;
   final Map<PartyId, String> partyNames;
+
+  /// Completed follow-ups, latest due date first (bounded; see
+  /// [CrmService.recentlyCompletedFollowUps]).
+  final List<Interaction> completed;
 }
 
 /// Open follow-ups grouped by urgency at one instant, so the navigation badge
@@ -58,10 +62,18 @@ class FollowUpTicker extends ChangeNotifier {
     changes: service.revision,
     load: () async {
       final items = await service.outstandingFollowUps();
+      final completed = await service.recentlyCompletedFollowUps(
+        limit: recentlyCompletedLimit,
+      );
       final parties = await service.parties.list();
-      return FollowUpData(items, {for (final p in parties) p.id: p.name});
+      return FollowUpData(items, {
+        for (final p in parties) p.id: p.name,
+      }, completed: completed);
     },
   );
+
+  /// How many completed follow-ups the screen lists.
+  static const recentlyCompletedLimit = 20;
 
   final Clock clock;
   final Future<FollowUpData> Function() _load;

@@ -33,6 +33,15 @@ class FollowUp {
     hasTime: hasTime,
   );
 
+  FollowUp reopen() =>
+      FollowUp(dueAt: dueAt, status: FollowUpStatus.open, hasTime: hasTime);
+
+  /// Same due instant, time flag and status.
+  bool sameAs(FollowUp other) =>
+      dueAt.isAtSameMomentAs(other.dueAt) &&
+      hasTime == other.hasTime &&
+      status == other.status;
+
   /// The moment the follow-up becomes overdue.
   DateTime get effectiveDueAt {
     if (hasTime) return dueAt;
@@ -151,6 +160,16 @@ class UpdateInteractionCommand {
 /// Why an import was refused: imports only go into an empty ledger.
 const ledgerNotEmptyMessage =
     'Import only works on an empty ledger. Delete existing records first.';
+
+/// Thrown when a follow-up changed or was deleted before it could be
+/// completed or reopened; nothing was changed.
+class FollowUpConflict implements Exception {
+  const FollowUpConflict();
+  @override
+  String toString() =>
+      'This follow-up was changed or deleted in the meantime. '
+      'Nothing was changed.';
+}
 
 /// Thrown when a rename would collide with another party's name.
 class PartyNameConflict implements Exception {

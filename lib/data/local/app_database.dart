@@ -435,6 +435,38 @@ class AppDatabase {
     ),
   );
 
+  Future<List<Interaction>> completedFollowUps({required int limit}) async =>
+      _load(
+        await _database.query(
+          'interactions',
+          where: 'follow_up_status = ?',
+          whereArgs: [FollowUpStatus.completed.name],
+          orderBy: 'follow_up_due_at DESC, id',
+          limit: limit,
+        ),
+      );
+
+  /// One conditional UPDATE, so the check and the change are atomic.
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  }) async =>
+      await _database.update(
+        'interactions',
+        {'follow_up_status': status.name},
+        where:
+            'id = ? AND follow_up_due_at = ? AND follow_up_has_time = ? '
+            'AND follow_up_status = ?',
+        whereArgs: [
+          id,
+          _utc(expected.dueAt),
+          expected.hasTime ? 1 : 0,
+          expected.status.name,
+        ],
+      ) ==
+      1;
+
   Future<List<Interaction>> searchInteractions(String query) async {
     if (query.trim().isEmpty) return [];
     final escaped = query

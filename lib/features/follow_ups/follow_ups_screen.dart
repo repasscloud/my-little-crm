@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../interactions/interaction_editor.dart';
 import 'follow_up_ticker.dart';
 
 class FollowUpsScreen extends StatefulWidget {
@@ -37,18 +38,68 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   }
 
   Future<void> _complete(Interaction item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = widget.service;
+    final open = item.followUp!;
     try {
-      await widget.service.completeFollowUp(item.id);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not complete follow-up. Please try again.'),
+      await service.completeFollowUp(item.id, expected: open);
+    } catch (error) {
+      _report(messenger, error, 'Could not complete follow-up.');
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Completed: ${item.summary}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            // Runs even if this screen has gone; uses only captured values.
+            onPressed: () =>
+                _reopen(messenger, service, item.id, open.complete()),
           ),
-        );
-      }
+        ),
+      );
+  }
+
+  static Future<void> _reopen(
+    ScaffoldMessengerState messenger,
+    CrmService service,
+    InteractionId id,
+    FollowUp completed,
+  ) async {
+    try {
+      await service.reopenFollowUp(id, expected: completed);
+    } catch (error) {
+      _report(messenger, error, 'Could not reopen follow-up.');
     }
   }
+
+  static void _report(
+    ScaffoldMessengerState messenger,
+    Object error,
+    String fallback,
+  ) {
+    if (!messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            error is FollowUpConflict
+                ? error.toString()
+                : '$fallback Please try again.',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _open(Interaction item, String partyName) => editInteraction(
+    context,
+    widget.service,
+    existing: item,
+    partyName: partyName,
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -70,11 +121,19 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
       if (snapshot == null) {
         return const Center(child: CircularProgressIndicator());
       }
-      if (snapshot.data.items.isEmpty) {
+      final data = snapshot.data;
+      if (data.items.isEmpty && data.completed.isEmpty) {
         return const Center(child: Text('No outstanding follow-ups'));
       }
+      String partyName(Interaction item) =>
+          data.partyNames[item.partyId] ?? 'Unknown party';
       return ListView(
         children: [
+          if (data.items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No outstanding follow-ups')),
+            ),
           for (final MapEntry(key: urgency, value: items)
               in snapshot.groups.entries)
             if (items.isNotEmpty) ...[
@@ -82,12 +141,24 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
               for (final item in items)
                 _FollowUpTile(
                   item: item,
-                  partyName:
-                      snapshot.data.partyNames[item.partyId] ?? 'Unknown party',
+                  partyName: partyName(item),
                   urgency: urgency,
                   onComplete: _complete,
+                  onOpen: () => _open(item, partyName(item)),
                 ),
             ],
+          if (data.completed.isNotEmpty)
+            _RecentlyCompleted(
+              items: data.completed,
+              partyName: partyName,
+              onOpen: (item) => _open(item, partyName(item)),
+              onReopen: (item) => _reopen(
+                ScaffoldMessenger.of(context),
+                widget.service,
+                item.id,
+                item.followUp!,
+              ),
+            ),
         ],
       );
     },
@@ -142,11 +213,13 @@ class _FollowUpTile extends StatelessWidget {
     required this.partyName,
     required this.urgency,
     required this.onComplete,
+    required this.onOpen,
   });
   final Interaction item;
   final String partyName;
   final FollowUpUrgency urgency;
   final Future<void> Function(Interaction) onComplete;
+  final VoidCallback onOpen;
   @override
   Widget build(BuildContext context) {
     final format = AppDateFormat.of(context);
@@ -156,7 +229,9 @@ class _FollowUpTile extends StatelessWidget {
         : format.date(followUp.dueAt);
     final overdue = urgency == FollowUpUrgency.overdue;
     final theme = Theme.of(context);
+    // The row opens the interaction; completing is its own button.
     return ListTile(
+      onTap: onOpen,
       leading: overdue
           ? Icon(
               Icons.warning_amber_rounded,
@@ -186,6 +261,56 @@ class _FollowUpTile extends StatelessWidget {
         icon: const Icon(Icons.check_circle_outline),
         onPressed: () => onComplete(item),
       ),
+    );
+  }
+}
+
+/// Collapsed by default. Without a completion timestamp, it lists the
+/// completed follow-ups with the latest due dates (see
+/// [CrmService.recentlyCompletedFollowUps]).
+class _RecentlyCompleted extends StatelessWidget {
+  const _RecentlyCompleted({
+    required this.items,
+    required this.partyName,
+    required this.onOpen,
+    required this.onReopen,
+  });
+  final List<Interaction> items;
+  final String Function(Interaction) partyName;
+  final void Function(Interaction) onOpen;
+  final Future<void> Function(Interaction) onReopen;
+  @override
+  Widget build(BuildContext context) {
+    final format = AppDateFormat.of(context);
+    return ExpansionTile(
+      key: const PageStorageKey('recently-completed'),
+      leading: const Icon(Icons.task_alt),
+      title: Semantics(
+        header: true,
+        child: Text('Recently completed (${items.length})'),
+      ),
+      children: [
+        for (final item in items)
+          ListTile(
+            onTap: () => onOpen(item),
+            title: Text(partyName(item)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.summary),
+                Text(
+                  'Completed · was due '
+                  '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}',
+                ),
+              ],
+            ),
+            trailing: IconButton(
+              tooltip: 'Reopen follow-up',
+              icon: const Icon(Icons.undo),
+              onPressed: () => onReopen(item),
+            ),
+          ),
+      ],
     );
   }
 }

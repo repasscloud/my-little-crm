@@ -23,6 +23,15 @@ class LocalInteractionRepository implements InteractionRepository {
   @override
   Future<List<Interaction>> openFollowUps() => _database.openFollowUps();
   @override
+  Future<List<Interaction>> completedFollowUps({int limit = 20}) =>
+      _database.completedFollowUps(limit: limit);
+  @override
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  }) => _database.setFollowUpStatus(id, expected: expected, status: status);
+  @override
   Future<List<InteractionEntry>> recent({
     int limit = 50,
     RecentCursor? after,

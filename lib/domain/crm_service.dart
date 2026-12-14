@@ -157,14 +157,46 @@ class CrmService {
       .toList(growable: false);
 
   Future<Interaction?> getInteraction(InteractionId id) => interactions.get(id);
-  Future<void> completeFollowUp(InteractionId id) async {
-    final item = await interactions.get(id);
-    if (item?.followUp == null) return;
-    await interactions.save(
-      item!.copyWith(followUp: item.followUp!.complete()),
-    );
+
+  /// Completes the open follow-up of [id]. When [expected] is given (the
+  /// open follow-up as the caller saw it), refuses with [FollowUpConflict] if
+  /// it has changed since; otherwise if it is no longer open.
+  Future<void> completeFollowUp(InteractionId id, {FollowUp? expected}) =>
+      _setFollowUpStatus(id, expected, FollowUpStatus.completed);
+
+  /// Reopens a completed follow-up unchanged (same due date and time), for
+  /// undo and the recently completed list. Refuses with [FollowUpConflict]
+  /// like [completeFollowUp].
+  Future<void> reopenFollowUp(InteractionId id, {FollowUp? expected}) =>
+      _setFollowUpStatus(id, expected, FollowUpStatus.open);
+
+  Future<void> _setFollowUpStatus(
+    InteractionId id,
+    FollowUp? expected,
+    FollowUpStatus status,
+  ) async {
+    final from = status == FollowUpStatus.open
+        ? FollowUpStatus.completed
+        : FollowUpStatus.open;
+    final current = expected ?? (await interactions.get(id))?.followUp;
+    if (current == null || current.status != from) {
+      throw const FollowUpConflict();
+    }
+    if (!await interactions.setFollowUpStatus(
+      id,
+      expected: current,
+      status: status,
+    )) {
+      throw const FollowUpConflict();
+    }
     _changed();
   }
+
+  /// Completed follow-ups with the latest due dates first (at most [limit]).
+  /// There is no completion timestamp, so this stands in for "recently
+  /// completed".
+  Future<List<Interaction>> recentlyCompletedFollowUps({int limit = 20}) =>
+      interactions.completedFollowUps(limit: limit);
 
   Future<List<Interaction>> searchInteractions(String query) =>
       interactions.search(query);
