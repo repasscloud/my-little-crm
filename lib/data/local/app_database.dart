@@ -169,6 +169,12 @@ class AppDatabase {
     }
   }
 
+  /// Test-only failure injection (#74): called at named points inside write
+  /// transactions (`party-inserted`, `reference-written`). Throwing from it
+  /// simulates a crash or constraint failure part-way through a write.
+  @visibleForTesting
+  void Function(String point)? debugFailpoint;
+
   Future<Party> findOrCreateParty(Party candidate) => _database.transaction(
     (transaction) async =>
         await _partyByName(candidate.name, transaction) ??
@@ -232,7 +238,7 @@ class AppDatabase {
       where: 'id = ?',
       whereArgs: [id],
     );
-    return Party(id: id, name: name);
+    return (await _party(current.single)).copyWith(name: name);
   });
 
   Future<void> mergeParties({
@@ -267,15 +273,65 @@ class AppDatabase {
         await transaction.delete('parties', where: 'id = ?', whereArgs: [id]);
       });
 
+  /// Inserts [party]. Its [Party.createdAt] must be set by the caller (the
+  /// repository's or service's clock, or the imported value: #76).
   Future<Party> _insertParty(Party party, DatabaseExecutor executor) async {
+    final createdAt =
+        party.createdAt ??
+        (throw ArgumentError.value(party.id, 'party', 'has no createdAt'));
     await executor.insert('parties', {
       'id': party.id,
       'name': party.name,
       'name_search': party.name.toLowerCase(),
-      'created_at': _utc(DateTime.now()),
+      'created_at': _utc(createdAt),
     });
+    debugFailpoint?.call('party-inserted');
     return party;
   }
+
+  /// Finds the party named like [candidate] (or inserts [candidate]) and
+  /// saves the interaction [build] returns for it, in one transaction, so a
+  /// failed write never leaves a new, empty party behind (#74).
+  Future<Interaction> saveWithParty(
+    Party candidate,
+    Interaction Function(Party party) build,
+  ) => _database.transaction((transaction) async {
+    final party =
+        await _partyByName(candidate.name, transaction) ??
+        await _insertParty(candidate, transaction);
+    return _write(transaction, build(party));
+  });
+
+  /// Marks an open follow-up completed in one statement, without rewriting
+  /// the rest of the record from a possibly stale copy. Returns whether a
+  /// follow-up was changed.
+  Future<bool> completeFollowUp(InteractionId id) async =>
+      await _database.update(
+        'interactions',
+        {'follow_up_status': FollowUpStatus.completed.name},
+        where: 'id = ? AND follow_up_status = ?',
+        whereArgs: [id, FollowUpStatus.open.name],
+      ) >
+      0;
+
+  /// Every party and interaction (with references) read in one transaction,
+  /// so a concurrent rename, merge or new record cannot leave an
+  /// interaction pointing at a party missing from the result (#74).
+  Future<(List<Party>, List<Interaction>)> snapshot() => _database.transaction((
+    transaction,
+  ) async {
+    final parties = await Future.wait(
+      (await transaction.query(
+        'parties',
+        orderBy: 'name COLLATE NOCASE',
+      )).map(_party),
+    );
+    final interactions = await _load(
+      await transaction.query('interactions', orderBy: 'timestamp ASC, id ASC'),
+      transaction,
+    );
+    return (parties, interactions);
+  });
 
   Future<Interaction> saveInteraction(Interaction input) =>
       _database.transaction((transaction) => _write(transaction, input));
@@ -374,6 +430,7 @@ class AppDatabase {
         'value': reference,
         'value_search': reference.toLowerCase(),
       });
+      debugFailpoint?.call('reference-written');
     }
     return item;
   }
@@ -420,7 +477,8 @@ class AppDatabase {
     RecentCursor? after,
   }) async {
     final rows = await _database.rawQuery(
-      '''SELECT i.*, p.name AS party_name FROM interactions i
+      '''SELECT i.*, p.name AS party_name, p.created_at AS party_created_at
+      FROM interactions i
       JOIN parties p ON p.id = i.party_id
       ${after == null ? '' : 'WHERE i.timestamp < ? OR (i.timestamp = ? AND i.id < ?)'}
       ORDER BY i.timestamp DESC, i.id DESC
@@ -441,6 +499,9 @@ class AppDatabase {
           party: Party(
             id: items[index].partyId,
             name: rows[index]['party_name']! as String,
+            createdAt: DateTime.parse(
+              rows[index]['party_created_at']! as String,
+            ).toUtc(),
           ),
           interaction: items[index],
         ),
@@ -506,13 +567,16 @@ class AppDatabase {
 
   /// Builds interactions from rows, loading all their references in batched
   /// queries instead of one query per row.
-  Future<List<Interaction>> _load(List<Map<String, Object?>> rows) async {
+  Future<List<Interaction>> _load(
+    List<Map<String, Object?>> rows, [
+    DatabaseExecutor? executor,
+  ]) async {
     final ids = [for (final row in rows) row['id']! as String];
     final references = <String, List<String>>{};
     const chunk = 500;
     for (var start = 0; start < ids.length; start += chunk) {
       final slice = ids.sublist(start, (start + chunk).clamp(0, ids.length));
-      for (final row in await _database.query(
+      for (final row in await (executor ?? _database).query(
         'interaction_references',
         columns: ['interaction_id', 'value'],
         where:
@@ -531,8 +595,11 @@ class AppDatabase {
     ];
   }
 
-  Future<Party> _party(Map<String, Object?> row) async =>
-      Party(id: row['id']! as String, name: row['name']! as String);
+  Future<Party> _party(Map<String, Object?> row) async => Party(
+    id: row['id']! as String,
+    name: row['name']! as String,
+    createdAt: DateTime.parse(row['created_at']! as String).toUtc(),
+  );
   Future<Interaction> _interaction(Map<String, Object?> row) async =>
       (await _load([row])).single;
 

@@ -16,10 +16,13 @@ Future<void> main() async {
   final database = isDemoMode
       ? await AppDatabase.inMemory()
       : await AppDatabase.open();
+  const clock = SystemClock();
+  // One clock for the service and the repositories, so every new record and
+  // party is stamped the same way (#76).
   final service = CrmService(
-    parties: LocalPartyRepository(database),
-    interactions: LocalInteractionRepository(database),
-    clock: const SystemClock(),
+    parties: LocalPartyRepository(database, clock: clock),
+    interactions: LocalInteractionRepository(database, clock: clock),
+    clock: clock,
   );
   if (isDemoMode) await seedDemoLedger(service);
   runApp(MyLittleCrmApp(service: service, demo: isDemoMode));

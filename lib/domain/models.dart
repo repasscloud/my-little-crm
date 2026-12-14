@@ -9,9 +9,20 @@ enum FollowUpStatus { open, completed }
 enum FollowUpUrgency { overdue, today, upcoming }
 
 class Party {
-  const Party({required this.id, required this.name});
+  const Party({required this.id, required this.name, this.createdAt});
   final PartyId id;
   final String name;
+
+  /// When the party was first recorded. Null only for a party read from a
+  /// version 1 export written before this field existed (#76); stores fill it
+  /// in on import.
+  final DateTime? createdAt;
+
+  Party copyWith({String? name, DateTime? createdAt}) => Party(
+    id: id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+  );
 }
 
 class FollowUp {

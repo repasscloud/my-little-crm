@@ -259,8 +259,22 @@ void main() {
         await store.service.importLedger(LedgerSnapshot.fromJson(_fixture()));
         expect(store.service.revision.value, 1);
         final again = (await store.service.snapshot()).toJson();
-        String strip(String s) =>
-            s.trim().replaceAll(RegExp(r'"generatedAt": "[^"]+"'), '');
+        // The re-export adds each party's createdAt (#76), filled in from
+        // its earliest interaction or else the import time.
+        final reread = jsonDecode(again) as Map<String, Object?>;
+        expect(
+          [for (final p in _parties(reread)) p['createdAt']],
+          [
+            '2026-03-01T09:35:12.123Z',
+            '2026-11-15T12:00:00.000Z',
+            '2026-04-12T14:01:00.000Z',
+          ],
+        );
+        // Otherwise byte-for-byte identical to the original file.
+        String strip(String s) => s
+            .trim()
+            .replaceAll(RegExp(r'"generatedAt": "[^"]+"'), '')
+            .replaceAll(RegExp(r',\n      "createdAt": "[^"]+"\n'), '\n');
         expect(strip(again), strip(_fixture()));
         expect(
           (await store.service.searchInteractions('CLM-1001')).map((i) => i.id),
@@ -390,7 +404,7 @@ void main() {
       final db = await empty();
       await expectLater(
         db.importLedger(
-          parties: const [Party(id: 'p', name: 'P')],
+          parties: [Party(id: 'p', name: 'P', createdAt: DateTime.utc(2026))],
           interactions: [
             _interaction('same', 'p', refs: ['A-1']),
             _interaction('same', 'p', refs: ['B-2']),
@@ -405,9 +419,9 @@ void main() {
       final db = await empty();
       await expectLater(
         db.importLedger(
-          parties: const [
-            Party(id: 'p', name: 'One'),
-            Party(id: 'p', name: 'Two'),
+          parties: [
+            Party(id: 'p', name: 'One', createdAt: DateTime.utc(2026)),
+            Party(id: 'p', name: 'Two', createdAt: DateTime.utc(2026)),
           ],
           interactions: const [],
         ),
@@ -420,9 +434,9 @@ void main() {
       final db = await empty();
       await expectLater(
         db.importLedger(
-          parties: const [
-            Party(id: 'a', name: 'Ärzte'),
-            Party(id: 'b', name: 'ärzte'),
+          parties: [
+            Party(id: 'a', name: 'Ärzte', createdAt: DateTime.utc(2026)),
+            Party(id: 'b', name: 'ärzte', createdAt: DateTime.utc(2026)),
           ],
           interactions: const [],
         ),
