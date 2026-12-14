@@ -46,8 +46,14 @@ on:
 permissions:
   contents: read
 
+# A newer run for the same PR or branch supersedes the running one. Adding an
+# unrelated label gets a group of its own (its run selects nothing), so it
+# can't cancel a matrix that is already running.
 concurrency:
-  group: platform-matrix-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    platform-matrix-${{ github.event.pull_request.number || github.ref }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'platform-matrix'
+    && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
