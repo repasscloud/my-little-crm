@@ -42,7 +42,9 @@ class FollowUpSnapshot {
 /// end of an all-day item's day, or local midnight (when upcoming items become
 /// due today). One [Timer] is armed for that instant, and re-armed after it
 /// fires, after each reload and when the app resumes: timers can be late
-/// after the device sleeps, and the wall clock may have jumped.
+/// after the device sleeps, and the wall clock may have jumped. The boundary
+/// is measured from the snapshot's own instant, so one crossed while grouping
+/// is never skipped.
 class FollowUpTicker extends ChangeNotifier {
   FollowUpTicker({required this.clock, required this._load, this._changes}) {
     _changes?.addListener(reload);
@@ -113,10 +115,16 @@ class FollowUpTicker extends ChangeNotifier {
     _timer = null;
     final snapshot = _snapshot;
     if (snapshot == null) return;
-    final now = clock.now();
-    final next = nextBoundary(snapshot.data.items.map((i) => i.followUp!), now);
+    // From the instant the snapshot was grouped at, not a fresh reading: a
+    // boundary crossed since then (or a timer that fired early) must still
+    // regroup. If it has already passed, tick straight away.
+    final next = nextBoundary(
+      snapshot.data.items.map((i) => i.followUp!),
+      snapshot.now,
+    );
     if (next == null) return;
-    _timer = Timer(next.difference(now), tick);
+    final delay = next.difference(clock.now());
+    _timer = Timer(delay.isNegative ? Duration.zero : delay, tick);
   }
 
   /// The next instant after [now] at which any of [followUps] can change

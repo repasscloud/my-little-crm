@@ -29,6 +29,23 @@ List<String> _summaries(FollowUpTicker ticker, FollowUpUrgency urgency) => [
   for (final i in ticker.snapshot!.groups[urgency]!) i.summary,
 ];
 
+/// A clock that jumps to [jumpTo] right after its next read: time passing
+/// between grouping a snapshot and arming the timer.
+class _JumpingClock implements Clock {
+  _JumpingClock(this.value);
+  DateTime value;
+  DateTime? jumpTo;
+  @override
+  DateTime now() {
+    final read = value;
+    if (jumpTo != null) {
+      value = jumpTo!;
+      jumpTo = null;
+    }
+    return read;
+  }
+}
+
 /// Moves the wall clock and the timers' fake time forward together.
 void _pass(FakeAsync async, ManualClock clock, Duration duration) {
   clock.advance(duration);
@@ -266,6 +283,49 @@ void main() {
       ticker.dispose();
       changes.value++;
       expect(loads, hasLength(2));
+    });
+  });
+
+  test('a boundary passing between grouping and arming still regroups', () {
+    fakeAsync((async) {
+      final clock = _JumpingClock(DateTime(2026, 11, 15, 13, 59, 59, 999));
+      final completer = Completer<FollowUpData>();
+      final ticker = FollowUpTicker(clock: clock, load: () => completer.future);
+      // Grouped at 13:59:59.999; the clock reads 14:00:01 when arming.
+      clock.jumpTo = DateTime(2026, 11, 15, 14, 0, 1);
+      completer.complete(
+        FollowUpData(
+          [
+            Interaction(
+              id: 'call',
+              partyId: 'p',
+              summary: 'Call at 2pm',
+              timestamp: DateTime(2026, 11, 15).toUtc(),
+              createdAt: DateTime(2026, 11, 15).toUtc(),
+              followUp: FollowUp(
+                dueAt: DateTime(2026, 11, 15, 14).toUtc(),
+                hasTime: true,
+              ),
+            ),
+          ],
+          const {'p': 'Party'},
+        ),
+      );
+      async.flushMicrotasks();
+      expect(_summaries(ticker, FollowUpUrgency.today), ['Call at 2pm']);
+      // The missed 14:00 boundary is not skipped: an immediate tick is due.
+      expect(async.pendingTimers.single.duration, Duration.zero);
+
+      async.elapse(Duration.zero);
+      expect(_summaries(ticker, FollowUpUrgency.overdue), ['Call at 2pm']);
+      expect(async.pendingTimers, hasLength(1));
+      expect(
+        async.pendingTimers.single.duration,
+        DateTime(2026, 11, 16).difference(DateTime(2026, 11, 15, 14, 0, 1)),
+      );
+
+      ticker.dispose();
+      expect(async.pendingTimers, isEmpty);
     });
   });
 
