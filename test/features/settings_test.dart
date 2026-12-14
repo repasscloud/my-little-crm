@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +43,19 @@ void main() {
       expect(store.saves, 1, reason: 'unchanged settings are not saved');
     });
 
+    test('an unchanged update, then a changed one, is saved (#121)', () async {
+      final store = MemorySettingsStore();
+      final settings = SettingsController(store);
+      await settings.load();
+      await settings.update(settings.value);
+      await settings.update(const AppSettings(showReminderDetails: false));
+      expect(store.value, const AppSettings(showReminderDetails: false));
+      settings.update(settings.value); // not awaited
+      await settings.update(AppSettings.defaults);
+      expect(store.value, AppSettings.defaults);
+      expect(store.saves, 2);
+    });
+
     test('a failing store keeps the change for this run', () async {
       final settings = SettingsController(_FailingStore());
       await settings.load();
@@ -52,28 +66,66 @@ void main() {
   });
 
   group('SettingsController saves', () {
+    Future<void> drain(_GatedStore store, Future<void> done) async {
+      var finished = false;
+      unawaited(done.whenComplete(() => finished = true));
+      while (!finished) {
+        await _settle();
+        if (store.waiting) store.release();
+      }
+    }
+
     test(
       'rapid toggles save one at a time and persist the last choice',
       () async {
-        final store = _GatedStore();
-        final settings = SettingsController(store);
-        var show = true;
-        final updates = [
-          for (var i = 0; i < 5; i++)
-            settings.update(AppSettings(showReminderDetails: show = !show)),
-        ];
-        expect(settings.value.showReminderDetails, isFalse);
-        expect(store.running, 1);
-        store.release();
-        await _settle();
-        store.release();
-        await Future.wait(updates);
-        expect(store.maxRunning, 1);
-        expect(store.saved, hasLength(2), reason: 'the rest are coalesced');
-        expect(store.saved.last, const AppSettings(showReminderDetails: false));
-        expect(settings.saveFailed, isFalse);
+        for (final count in [4, 5]) {
+          final store = _GatedStore();
+          final settings = SettingsController(store);
+          var show = true;
+          final updates = [
+            for (var i = 0; i < count; i++)
+              settings.update(AppSettings(showReminderDetails: show = !show)),
+          ];
+          expect(store.running, 1);
+          await drain(store, Future.wait(updates));
+          expect(store.maxRunning, 1);
+          expect(store.stored, settings.value, reason: '$count toggles');
+          expect(settings.value.showReminderDetails, count.isEven);
+          // The first save, then at most one more for the latest value.
+          expect(store.saved, hasLength(count.isEven ? 2 : 1));
+          expect(settings.saveFailed, isFalse);
+        }
       },
     );
+
+    test('any mix of unchanged and changed updates, idle or saving, ends '
+        'with the last value stored', () async {
+      final random = Random(121);
+      for (var round = 0; round < 200; round++) {
+        final store = _GatedStore();
+        final settings = SettingsController(store);
+        await settings.load();
+        Future<void> last = Future.value();
+        for (var step = random.nextInt(8); step >= 0; step--) {
+          final next = switch (random.nextInt(3)) {
+            0 => settings.value, // unchanged
+            1 => AppSettings.defaults,
+            _ => const AppSettings(showReminderDetails: false),
+          };
+          last = settings.update(next);
+          if (random.nextBool()) await drain(store, last); // idle again
+        }
+        await drain(store, last);
+        expect(store.maxRunning, lessThanOrEqualTo(1), reason: 'round $round');
+        expect(store.stored, settings.value, reason: 'round $round');
+        // Nothing was saved that did not differ from what was stored.
+        var stored = AppSettings.defaults;
+        for (final saved in store.saved) {
+          expect(saved, isNot(stored), reason: 'round $round');
+          stored = saved;
+        }
+      }
+    });
 
     test('a failed save is reported, and cleared by a later success', () async {
       final store = _FlakyStore()..fail = true;
@@ -270,6 +322,8 @@ class _GatedStore implements SettingsStore {
   var running = 0;
   var maxRunning = 0;
 
+  AppSettings get stored => saved.isEmpty ? AppSettings.defaults : saved.last;
+  bool get waiting => _gates.isNotEmpty;
   void release() => _gates.removeAt(0).complete();
 
   @override

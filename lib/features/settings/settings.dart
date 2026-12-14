@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/settings.dart';
@@ -15,49 +17,65 @@ class SettingsController extends ValueNotifier<AppSettings> {
   final SettingsStore store;
 
   Future<void>? _saving;
-  var _dirty = false;
+
+  /// What the store holds, as far as this controller knows.
+  AppSettings _stored = AppSettings.defaults;
 
   /// Whether the last save failed, so the current settings last only until
   /// the app closes.
   bool get saveFailed => _saveFailed;
   var _saveFailed = false;
 
+  void _setFailed(bool failed) {
+    if (failed == _saveFailed) return;
+    _saveFailed = failed;
+    notifyListeners();
+  }
+
   Future<void> load() async {
     try {
-      value = await store.load();
+      value = _stored = await store.load();
     } catch (error) {
       debugPrint('Could not load settings: $error');
     }
   }
 
   /// Applies [next] and saves it. The future completes once the latest
-  /// value has been saved (or the save failed); it never throws.
+  /// value has been saved (or a save failed); it never throws.
   Future<void> update(AppSettings next) {
-    if (next != value) {
-      value = next;
-      _dirty = true;
+    value = next;
+    final running = _saving;
+    if (running != null) return running; // it saves the latest value
+    if (value == _stored) {
+      _setFailed(false);
+      return Future.value();
     }
-    return _saving ??= _drain();
+    // [_saving] is set before the save loop runs at all, and the loop clears
+    // it in the same synchronous step as its last check, so a change can
+    // never land between the two and go unsaved.
+    final done = Completer<void>();
+    _saving = done.future;
+    _saveLatest(done);
+    return done.future;
   }
 
-  Future<void> _drain() async {
+  Future<void> _saveLatest(Completer<void> done) async {
     try {
-      while (_dirty) {
-        _dirty = false;
-        var failed = false;
+      while (value != _stored) {
+        final target = value;
         try {
-          await store.save(value);
+          await store.save(target);
         } catch (error) {
           debugPrint('Could not save settings: $error');
-          failed = true;
+          _setFailed(true);
+          break; // the next change tries again
         }
-        if (failed != _saveFailed) {
-          _saveFailed = failed;
-          notifyListeners();
-        }
+        _stored = target;
+        _setFailed(false);
       }
     } finally {
       _saving = null;
+      done.complete();
     }
   }
 }
