@@ -12,6 +12,7 @@ import 'features/interactions/recent_interactions_list.dart';
 import 'features/parties/party_history_screen.dart';
 import 'features/parties/party_list_screen.dart';
 import 'features/search/search_screen.dart';
+import 'core/log.dart';
 
 /// Material 3 window-size breakpoints (#31).
 const compactMaxWidth = 600.0;
@@ -91,7 +92,8 @@ class _InteractionHomeState extends State<InteractionHome> {
     try {
       final count = await service.overdueFollowUpCount();
       if (mounted && count != _overdue) setState(() => _overdue = count);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('app: _refreshOverdue failed', error, stackTrace);
       // The badge is a hint; the follow-ups screen reports load failures.
     }
   }

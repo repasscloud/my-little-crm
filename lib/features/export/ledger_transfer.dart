@@ -9,6 +9,7 @@ import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/ledger.dart';
 import 'history_export_service.dart';
+import '../../core/log.dart';
 
 /// "Export everything" and its matching import (#37): a stopgap for moving to
 /// a new device until encrypted backup arrives.
@@ -71,7 +72,8 @@ class LedgerTransfer {
           ),
         );
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: exportEverything failed', error, stackTrace);
       messenger.showSnackBar(
         const SnackBar(content: Text('Could not export. Please try again.')),
       );
@@ -135,7 +137,12 @@ class LedgerTransfer {
       say(error.message);
     } on PdfPageLimitException catch (error) {
       say(error.message);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'ledger_transfer: creating the ledger PDF failed',
+        error,
+        stackTrace,
+      );
       say('Could not create the PDF. Please try again.');
     } finally {
       navigator.pop();
@@ -151,7 +158,12 @@ class LedgerTransfer {
       if (saved != null) {
         say('Saved PDF report (not encrypted, not importable)');
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'ledger_transfer: saving the ledger PDF failed',
+        error,
+        stackTrace,
+      );
       say('Could not save the PDF. Please try again.');
     }
   }
@@ -174,7 +186,8 @@ class LedgerTransfer {
       final bytes = await picked.readAsBytes();
       if (!context.mounted) return;
       await importBytes(context, bytes);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: importExport failed', error, stackTrace);
       messenger.showSnackBar(
         const SnackBar(content: Text('Could not import. Please try again.')),
       );
@@ -231,7 +244,8 @@ class LedgerTransfer {
             ? error.message
             : 'Could not import. Please try again.',
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: importBytes failed', error, stackTrace);
       say('Could not import. Please try again.');
     }
   }

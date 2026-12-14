@@ -148,13 +148,22 @@ void main() {
     });
 
     test('main never opens the real ledger in demo mode', () {
+      // main hands the flag to AppBootstrap (#72) and opens nothing itself...
       final main = File('lib/main.dart').readAsStringSync();
+      expect(main, contains('AppBootstrap(demo: isDemoMode)'));
+      expect(main, isNot(contains('AppDatabase')));
+      // ...and AppBootstrap opens the file only when not in the demo, both by
+      // default and on every retry.
+      final bootstrap = File('lib/app_bootstrap.dart').readAsStringSync();
       expect(
-        main,
-        contains(
-          'isDemoMode\n      ? await AppDatabase.inMemory()\n'
-          '      : await AppDatabase.open()',
-        ),
+        bootstrap,
+        contains('demo ? AppDatabase.inMemory() : AppDatabase.open()'),
+      );
+      expect(bootstrap, contains('AppBootstrap.openLedger(demo: widget.demo)'));
+      expect(
+        'AppDatabase.open('.allMatches(bootstrap).length,
+        1,
+        reason: 'the file is opened in exactly one place',
       );
     });
   });

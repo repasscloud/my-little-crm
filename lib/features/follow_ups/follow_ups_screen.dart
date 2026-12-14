@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../core/log.dart';
 
 class FollowUpsScreen extends StatefulWidget {
   const FollowUpsScreen({super.key, required this.service});
@@ -49,7 +50,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   Future<void> _complete(Interaction item) async {
     try {
       await widget.service.completeFollowUp(item.id);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _complete failed', error, stackTrace);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

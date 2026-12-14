@@ -5,6 +5,7 @@ import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/history_export_service.dart';
 import '../interactions/interaction_editor.dart';
+import '../../core/log.dart';
 
 enum _PartyAction { rename, merge, delete }
 
@@ -77,7 +78,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       } else if (current.name != party.name) {
         setState(() => party = current);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _refresh failed', error, stackTrace);
       // The history FutureBuilder reports storage failures with Retry.
     }
   }
@@ -114,7 +116,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           : await exporter.exportJson(party.id);
       final saved = await exporter.save(document);
       if (context.mounted && saved) _message('History exported');
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _export failed', error, stackTrace);
       _message(
         error is StateError &&
                 error.message == HistoryExportService.unsupportedPdfTextMessage
@@ -152,7 +155,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         action: 'Merge',
       );
       if (merge) await _merge(conflict.existing);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _rename failed', error, stackTrace);
       _message('Could not rename. Please try again.');
     }
   }
@@ -163,7 +167,12 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       others = (await service.parties.list())
           .where((p) => p.id != party.id)
           .toList();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'party_history_screen: _chooseMergeTarget failed',
+        error,
+        stackTrace,
+      );
       _message('Could not load parties. Please try again.');
       return;
     }
@@ -177,7 +186,15 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       builder: (_) => _MergeTargetDialog(source: party, parties: others),
     );
     if (target == null || !mounted) return;
-    final count = await service.partyInteractionCount(party.id);
+    final int count;
+    try {
+      count = await service.partyInteractionCount(party.id);
+    } catch (error, stackTrace) {
+      logError('party_history_screen: merge count failed', error, stackTrace);
+      _message('Could not merge. Please try again.');
+      return;
+    }
+    if (!mounted) return;
     final ok = await _confirm(
       title: 'Merge into "${target.name}"?',
       body:
@@ -194,7 +211,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       await service.mergeParties(source: party.id, target: target.id);
       _message('Merged into ${target.name}');
       if (mounted) _leave(target);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _merge failed', error, stackTrace);
       _leaving = false;
       _message('Could not merge. Please try again.');
     }
@@ -204,7 +222,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     final int count;
     try {
       count = await service.partyInteractionCount(party.id);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _message('Could not delete. Please try again.');
       return;
     }
@@ -221,7 +240,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       await service.deleteParty(party.id);
       _message('Deleted ${party.name}');
       if (mounted) _leave(null);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _leaving = false;
       _message('Could not delete. Please try again.');
     }
