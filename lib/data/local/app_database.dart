@@ -214,6 +214,37 @@ class AppDatabase {
     )).map(_party),
   );
 
+  /// Every party whose folded name contains [filter], with its interaction
+  /// count and latest interaction time, in one grouped query (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) async {
+    final folded = filter.trim().toLowerCase();
+    final rows = await _database.rawQuery(
+      '''SELECT p.id, p.name, COUNT(i.id) AS interaction_count,
+        MAX(i.timestamp) AS last_contact
+      FROM parties p LEFT JOIN interactions i ON i.party_id = p.id
+      ${folded.isEmpty ? '' : "WHERE p.name_search LIKE ? ESCAPE '\\'"}
+      GROUP BY p.id
+      ORDER BY p.name COLLATE NOCASE, p.id''',
+      [if (folded.isNotEmpty) '%${_escapeLike(folded)}%'],
+    );
+    return [
+      for (final row in rows)
+        PartySummary(
+          party: Party(id: row['id']! as String, name: row['name']! as String),
+          interactionCount: row['interaction_count']! as int,
+          lastContact: row['last_contact'] == null
+              ? null
+              : DateTime.parse(row['last_contact']! as String).toUtc(),
+        ),
+    ];
+  }
+
+  /// Makes `%`, `_` and `\` literal in a `LIKE … ESCAPE '\'` pattern.
+  static String _escapeLike(String value) => value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('%', '\\%')
+      .replaceAll('_', '\\_');
+
   Future<Party> restoreParty(Party party) async {
     await _insertParty(party, _database);
     return party;
@@ -460,11 +491,7 @@ class AppDatabase {
   }) async {
     final folded = query.trim().toLowerCase();
     if (folded.isEmpty) return [];
-    final escaped = folded
-        .replaceAll('\\', '\\\\')
-        .replaceAll('%', '\\%')
-        .replaceAll('_', '\\_');
-    final like = '%$escaped%';
+    final like = '%${_escapeLike(folded)}%';
     final usesFts4 = await _usesFts4();
     final tokens = RegExp(r'[\p{L}\p{N}]+', unicode: true)
         .allMatches(query)

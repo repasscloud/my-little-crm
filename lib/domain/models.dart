@@ -14,6 +14,19 @@ class Party {
   final String name;
 }
 
+/// A party with its interaction count and latest interaction time, as the
+/// party list shows them (#88). [lastContact] is null for an empty party.
+class PartySummary {
+  const PartySummary({
+    required this.party,
+    required this.interactionCount,
+    this.lastContact,
+  });
+  final Party party;
+  final int interactionCount;
+  final DateTime? lastContact;
+}
+
 class FollowUp {
   const FollowUp({
     required this.dueAt,

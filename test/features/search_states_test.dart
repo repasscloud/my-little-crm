@@ -61,6 +61,9 @@ class _CountingParties implements PartyRepository {
   @override
   Future<List<Party>> list() => _inner.list();
   @override
+  Future<List<PartySummary>> summaries({String filter = ''}) =>
+      _inner.summaries(filter: filter);
+  @override
   Future<Party> restore(Party party) => _inner.restore(party);
   @override
   Future<Party> rename(PartyId id, String name) => _inner.rename(id, name);

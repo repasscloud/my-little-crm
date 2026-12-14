@@ -178,6 +178,11 @@ class CrmService {
     int limit = 50,
     SearchCursor? after,
   }) => interactions.search(query, limit: limit, after: after);
+
+  /// The party list: each party with its interaction count and last contact,
+  /// filtered by folded name (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) =>
+      parties.summaries(filter: filter);
   Future<List<Interaction>> partyHistory(PartyId partyId) =>
       interactions.forParty(partyId);
   Future<List<Interaction>> outstandingFollowUps() =>

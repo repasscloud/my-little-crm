@@ -16,6 +16,12 @@ class _UnavailableParties extends MemoryPartyRepository {
     if (fail) throw StateError('Storage unavailable');
     return super.list();
   }
+
+  @override
+  Future<List<PartySummary>> summaries({String filter = ''}) async {
+    if (fail) throw StateError('Storage unavailable');
+    return super.summaries(filter: filter);
+  }
 }
 
 class _UnavailableInteractions extends MemoryInteractionRepository {

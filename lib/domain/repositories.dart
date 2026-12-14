@@ -5,6 +5,10 @@ abstract interface class PartyRepository {
   Future<Party?> get(PartyId id);
   Future<List<Party>> list();
 
+  /// Parties whose Unicode-folded name contains [filter], by name, each with
+  /// its interaction count and last contact (#88).
+  Future<List<PartySummary>> summaries({String filter = ''});
+
   /// Inserts a party with a known ID (used by ledger import).
   Future<Party> restore(Party party);
 
@@ -73,6 +77,29 @@ class MemoryPartyRepository implements PartyRepository {
   @override
   Future<List<Party>> list() async =>
       _items.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+
+  @override
+  Future<List<PartySummary>> summaries({String filter = ''}) async {
+    final folded = filter.trim().toLowerCase();
+    final interactions = _interactions?._items.values ?? const <Interaction>[];
+    return [
+      for (final party in await list())
+        if (party.name.toLowerCase().contains(folded))
+          _summary(party, interactions.where((i) => i.partyId == party.id)),
+    ];
+  }
+
+  static PartySummary _summary(Party party, Iterable<Interaction> items) =>
+      PartySummary(
+        party: party,
+        interactionCount: items.length,
+        lastContact: items
+            .map((i) => i.timestamp)
+            .fold<DateTime?>(
+              null,
+              (latest, t) => latest == null || t.isAfter(latest) ? t : latest,
+            ),
+      );
 
   @override
   Future<Party> restore(Party party) async => _items[party.id] = party;
