@@ -1,0 +1,547 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_little_crm/app.dart';
+import 'package:my_little_crm/core/clock.dart';
+import 'package:my_little_crm/domain/crm_service.dart';
+import 'package:my_little_crm/domain/models.dart';
+import 'package:my_little_crm/features/parties/party_history_screen.dart';
+import 'package:my_little_crm/features/reminders/local_notification_scheduler.dart';
+import 'package:my_little_crm/features/reminders/reminder_reconciler.dart';
+import 'package:my_little_crm/features/reminders/reminder_scheduler.dart';
+import 'package:my_little_crm/features/reminders/reminders.dart';
+
+import '../support/fake_reminder_scheduler.dart';
+
+// Local wall-clock values so the tests hold in any time zone.
+final _now = DateTime(2026, 11, 15, 12);
+
+Future<Interaction> _add(
+  CrmService service,
+  String summary,
+  DateTime due, {
+  bool hasTime = false,
+  String? party,
+}) => service.createInteraction(
+  CreateInteractionCommand(
+    partyName: party ?? 'Party $summary',
+    summary: summary,
+    followUpDueAt: due.toUtc(),
+    followUpHasTime: hasTime,
+  ),
+);
+
+Interaction _item(String id, DateTime due, {bool hasTime = false}) =>
+    Interaction(
+      id: id,
+      partyId: 'p',
+      summary: 'Summary $id',
+      timestamp: _now.toUtc(),
+      createdAt: _now.toUtc(),
+      followUp: FollowUp(dueAt: due.toUtc(), hasTime: hasTime),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('reminderIdFor', () {
+    test('is stable, positive and 31-bit', () {
+      // FNV-1a("a") = 0xe40c292c; masked to 31 bits. Changing the function
+      // would orphan every reminder already scheduled on users' devices.
+      expect(reminderIdFor('a'), 0x640c292c);
+      const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+      expect(reminderIdFor(uuid), reminderIdFor(uuid));
+      for (final id in [
+        uuid,
+        'a',
+        '',
+        'ffffffff-ffff-ffff-ffff-ffffffffffff',
+      ]) {
+        expect(reminderIdFor(id), inInclusiveRange(0, 0x7fffffff));
+      }
+    });
+
+    test('collisions take the next free id, in interaction id order', () {
+      final items = [
+        _item('c', DateTime(2026, 11, 20)),
+        _item('a', DateTime(2026, 11, 21)),
+        _item('b', DateTime(2026, 11, 22)),
+      ];
+      Map<String, int> assign(List<Interaction> input, int base) => {
+        for (final r in buildReminders(
+          openFollowUps: input,
+          partyNames: const {},
+          now: _now,
+          timeZone: 'UTC',
+          idFor: (_) => base,
+        ).values)
+          r.interactionId: r.id,
+      };
+      expect(assign(items, 42), {'a': 42, 'b': 43, 'c': 44});
+      expect(assign(items.reversed.toList(), 42), {'a': 42, 'b': 43, 'c': 44});
+      // Wraps within 31 bits.
+      expect(assign(items, 0x7fffffff), {'a': 0x7fffffff, 'b': 0, 'c': 1});
+    });
+  });
+
+  group('buildReminders', () {
+    test('timed at the due instant, all-day at 09:00 local; past skipped', () {
+      final reminders = buildReminders(
+        openFollowUps: [
+          _item('timed', DateTime(2026, 11, 15, 14, 30), hasTime: true),
+          _item('tomorrow', DateTime(2026, 11, 16)),
+          _item('today', DateTime(2026, 11, 15)), // 09:00 already passed
+          _item('past', DateTime(2026, 11, 15, 11), hasTime: true),
+        ],
+        partyNames: const {'p': 'BrightSure'},
+        now: _now,
+        timeZone: 'Australia/Sydney',
+      ).values;
+      expect(reminders.map((r) => r.interactionId).toSet(), {
+        'timed',
+        'tomorrow',
+      });
+      final timed = reminders.firstWhere((r) => r.interactionId == 'timed');
+      expect(timed.wallClock, isFalse);
+      expect(timed.fireAt, DateTime(2026, 11, 15, 14, 30).toUtc());
+      final allDay = reminders.firstWhere((r) => r.interactionId == 'tomorrow');
+      expect(allDay.wallClock, isTrue);
+      expect(allDay.fireAt, DateTime(2026, 11, 16, allDayReminderHour));
+      expect(allDay.payload, startsWith('tomorrow|'));
+      expect(allDay.payload, contains('@Australia/Sydney'));
+      expect(reminderPayloadInteraction(allDay.payload), 'tomorrow');
+    });
+
+    test('text is only the party and the summary, truncated', () {
+      final item = Interaction(
+        id: 'x',
+        partyId: 'p',
+        summary: 'Ask about the claim ${'and more ' * 30}',
+        timestamp: _now.toUtc(),
+        createdAt: _now.toUtc(),
+        contactName: 'Secret Contact',
+        referenceNumbers: const ['REF-123'],
+        commitment: 'Private commitment',
+        followUp: FollowUp(dueAt: DateTime(2026, 11, 16).toUtc()),
+      );
+      final r = buildReminders(
+        openFollowUps: [item],
+        partyNames: {'p': 'A very long party name ' * 5},
+        now: _now,
+        timeZone: 'UTC',
+      ).values.single;
+      expect(r.title.length, lessThanOrEqualTo(60));
+      expect(r.title, endsWith('…'));
+      expect(r.body.length, lessThanOrEqualTo(120));
+      expect(r.body, startsWith('Ask about the claim and more'));
+      for (final secret in ['Secret Contact', 'REF-123', 'Private']) {
+        expect('${r.title} ${r.body}', isNot(contains(secret)));
+      }
+    });
+
+    test('keeps only the soonest $maxScheduledReminders', () {
+      final reminders = buildReminders(
+        openFollowUps: [
+          for (var i = 0; i < 70; i++)
+            _item(
+              'i${i.toString().padLeft(2, '0')}',
+              DateTime(2026, 11, 16, 8).add(Duration(hours: i)),
+              hasTime: true,
+            ),
+        ],
+        partyNames: const {},
+        now: _now,
+        timeZone: 'UTC',
+      ).values;
+      expect(reminders, hasLength(maxScheduledReminders));
+      expect(reminders.map((r) => r.interactionId), isNot(contains('i69')));
+      expect(reminders.map((r) => r.interactionId), contains('i00'));
+    });
+  });
+
+  group('ReminderReconciler', () {
+    late ManualClock clock;
+    late CrmService service;
+    late FakeReminderScheduler scheduler;
+    late ReminderReconciler reminders;
+
+    setUp(() {
+      clock = ManualClock(_now.toUtc());
+      service = CrmService.inMemory(clock: clock);
+      scheduler = FakeReminderScheduler();
+      reminders = ReminderReconciler(service: service, scheduler: scheduler);
+    });
+    tearDown(() => reminders.dispose());
+
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    test('never prompts at start, even with open follow-ups', () async {
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      await reminders.start();
+      expect(reminders.active, isTrue);
+      expect(scheduler.permissionRequests, 0);
+      expect(scheduler.scheduled, isEmpty);
+      expect(reminders.blocked, isTrue);
+    });
+
+    test('asks once when a follow-up is saved, then schedules', () async {
+      await reminders.start();
+      final item = await _add(service, 'Call', DateTime(2026, 11, 16));
+      await settle();
+      expect(scheduler.permissionRequests, 1);
+      final scheduled = scheduler.forInteraction(item.id)!;
+      expect(scheduled.id, reminderIdFor(item.id));
+      expect(scheduled.title, 'Party Call');
+      expect(scheduled.body, 'Call');
+      expect(reminders.blocked, isFalse);
+
+      await _add(service, 'Email', DateTime(2026, 11, 17));
+      await settle();
+      expect(scheduler.permissionRequests, 1);
+      expect(scheduler.scheduled, hasLength(2));
+    });
+
+    test(
+      'denied permission: no crash, no nagging, hint can ask again',
+      () async {
+        scheduler.grantOnRequest = false;
+        await reminders.start();
+        await _add(service, 'Call', DateTime(2026, 11, 16));
+        await settle();
+        await _add(service, 'Email', DateTime(2026, 11, 17));
+        await settle();
+        expect(scheduler.permissionRequests, 1);
+        expect(scheduler.scheduled, isEmpty);
+        expect(reminders.blocked, isTrue);
+
+        scheduler.grantOnRequest = true;
+        await reminders.requestPermission();
+        await settle();
+        expect(scheduler.permissionRequests, 2);
+        expect(scheduler.scheduled, hasLength(2));
+        expect(reminders.blocked, isFalse);
+      },
+    );
+
+    test('reschedules changed times; cancels on complete and delete; '
+        'reopen schedules again', () async {
+      scheduler.granted = true;
+      await reminders.start();
+      final item = await _add(service, 'Call', DateTime(2026, 11, 16));
+      await settle();
+      final first = scheduler.forInteraction(item.id)!;
+
+      await service.updateInteraction(
+        UpdateInteractionCommand(
+          interaction: item.copyWith(
+            followUp: FollowUp(
+              dueAt: DateTime(2026, 11, 18, 15).toUtc(),
+              hasTime: true,
+            ),
+          ),
+          summary: item.summary,
+        ),
+      );
+      await settle();
+      final moved = scheduler.forInteraction(item.id)!;
+      expect(moved.id, first.id);
+      expect(moved.payload, isNot(first.payload));
+      expect(moved.fireAt, DateTime(2026, 11, 18, 15).toUtc());
+      expect(moved.wallClock, isFalse);
+
+      final calls = scheduler.scheduleCalls;
+      await service.updateInteraction(
+        UpdateInteractionCommand(
+          interaction: (await service.getInteraction(item.id))!,
+          summary: 'Call back',
+        ),
+      );
+      await settle();
+      expect(scheduler.scheduleCalls, calls + 1, reason: 'text changed');
+      expect(scheduler.forInteraction(item.id)!.body, 'Call back');
+
+      await service.completeFollowUp(item.id);
+      await settle();
+      expect(scheduler.scheduled, isEmpty);
+      expect(scheduler.cancelled, contains(first.id));
+
+      await service.reopenFollowUp(item.id);
+      await settle();
+      expect(scheduler.forInteraction(item.id), isNotNull);
+
+      await service.deleteInteraction(item.id);
+      await settle();
+      expect(scheduler.scheduled, isEmpty);
+    });
+
+    test('unchanged reminders are not rescheduled', () async {
+      scheduler.granted = true;
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      await reminders.start();
+      final calls = scheduler.scheduleCalls;
+      await reminders.reconcile();
+      await reminders.reconcile(mayRequest: true);
+      expect(scheduler.scheduleCalls, calls);
+    });
+
+    test('past reminders are cancelled as time passes', () async {
+      scheduler.granted = true;
+      final item = await _add(
+        service,
+        'Call',
+        DateTime(2026, 11, 15, 13),
+        hasTime: true,
+      );
+      await reminders.start();
+      expect(scheduler.forInteraction(item.id), isNotNull);
+      clock.advance(const Duration(hours: 2));
+      await reminders.reconcile(refreshTimeZone: true);
+      expect(scheduler.scheduled, isEmpty);
+    });
+
+    test(
+      'a time-zone change reschedules all-day reminders on resume',
+      () async {
+        scheduler.granted = true;
+        final allDay = await _add(service, 'Visit', DateTime(2026, 11, 16));
+        final timed = await _add(
+          service,
+          'Call',
+          DateTime(2026, 11, 16, 15),
+          hasTime: true,
+        );
+        await reminders.start();
+        final before = scheduler.forInteraction(allDay.id)!.payload;
+        final timedBefore = scheduler.forInteraction(timed.id)!.payload;
+        final calls = scheduler.scheduleCalls;
+
+        scheduler.deviceTimeZone = 'Europe/London';
+        final binding = TestWidgetsFlutterBinding.instance;
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          binding.handleAppLifecycleStateChanged(state);
+        }
+        await settle();
+        final after = scheduler.forInteraction(allDay.id)!;
+        expect(after.payload, isNot(before));
+        expect(after.payload, contains('@Europe/London'));
+        expect(after.fireAt, DateTime(2026, 11, 16, allDayReminderHour));
+        // The timed reminder is an absolute instant: unchanged.
+        expect(scheduler.forInteraction(timed.id)!.payload, timedBefore);
+        expect(scheduler.scheduleCalls, calls + 1);
+      },
+    );
+
+    test('cold start reconciles stale entries from an earlier run', () async {
+      scheduler.granted = true;
+      final kept = await _add(service, 'Kept', DateTime(2026, 11, 16));
+      final changed = await _add(service, 'Changed', DateTime(2026, 11, 17));
+      final expected = buildReminders(
+        openFollowUps: await service.outstandingFollowUps(),
+        partyNames: {
+          for (final p in await service.parties.list()) p.id: p.name,
+        },
+        now: clock.now(),
+        timeZone: scheduler.timeZone,
+      );
+      final keptId = reminderIdFor(kept.id);
+      final changedId = reminderIdFor(changed.id);
+      scheduler.stale
+        ..[keptId] = expected[keptId]!.payload
+        ..[changedId] = '${changed.id}|at:old|x'
+        ..[12345] = 'deleted-interaction|at:old|x'
+        ..[67890] = null;
+      await reminders.start();
+      expect(scheduler.cancelled, containsAll([changedId, 12345, 67890]));
+      expect(scheduler.cancelled, isNot(contains(keptId)));
+      expect(scheduler.stale, {keptId: expected[keptId]!.payload});
+      expect(scheduler.scheduled.keys, [changedId]);
+      expect(scheduler.permissionRequests, 0);
+    });
+
+    test('an initialisation failure is logged and changes nothing', () async {
+      scheduler.failInitialize = true;
+      await reminders.start();
+      expect(reminders.active, isFalse);
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      await settle();
+      expect(scheduler.permissionRequests, 0);
+      expect(scheduler.scheduled, isEmpty);
+      expect(reminders.blocked, isFalse);
+    });
+  });
+
+  group('createReminderScheduler', () {
+    test('the demo and web builds never schedule or ask', () async {
+      for (final scheduler in [
+        createReminderScheduler(demo: true, platform: TargetPlatform.iOS),
+        createReminderScheduler(demo: true, platform: TargetPlatform.android),
+        createReminderScheduler(demo: false, web: true),
+        createReminderScheduler(demo: true, web: true),
+      ]) {
+        expect(scheduler, isA<NoopReminderScheduler>());
+        expect(scheduler.supported, isFalse);
+      }
+      final service = CrmService.inMemory(clock: FixedClock(_now));
+      final reminders = ReminderReconciler(
+        service: service,
+        scheduler: createReminderScheduler(demo: true),
+      );
+      addTearDown(reminders.dispose);
+      await reminders.start();
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      expect(reminders.active, isFalse);
+      expect(reminders.blocked, isFalse);
+    });
+
+    test('native schedulers on Android, iOS and macOS only', () {
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.macOS,
+      ]) {
+        expect(
+          createReminderScheduler(demo: false, web: false, platform: platform),
+          isA<LocalNotificationScheduler>(),
+        );
+      }
+      for (final platform in [
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+        TargetPlatform.fuchsia,
+      ]) {
+        expect(
+          createReminderScheduler(demo: false, web: false, platform: platform),
+          isA<NoopReminderScheduler>(),
+        );
+      }
+    });
+  });
+
+  group('UI', () {
+    Future<(CrmService, FakeReminderScheduler, ReminderReconciler)> pumpApp(
+      WidgetTester tester, {
+      required GlobalKey<NavigatorState> navigatorKey,
+      FakeReminderScheduler? fake,
+    }) async {
+      final service = CrmService.inMemory(clock: FixedClock(_now.toUtc()));
+      final scheduler = fake ?? FakeReminderScheduler(grantOnRequest: false);
+      final reminders = ReminderReconciler(
+        service: service,
+        scheduler: scheduler,
+      );
+      addTearDown(reminders.dispose);
+      await tester.pumpWidget(
+        RemindersScope(
+          reminders: reminders,
+          child: MyLittleCrmApp(
+            service: service,
+            dateLocale: 'en',
+            navigatorKey: navigatorKey,
+          ),
+        ),
+      );
+      return (service, scheduler, reminders);
+    }
+
+    testWidgets('follow-ups hint appears when blocked and asks again', (
+      tester,
+    ) async {
+      final key = GlobalKey<NavigatorState>();
+      final (service, scheduler, reminders) = await pumpApp(
+        tester,
+        navigatorKey: key,
+      );
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      await tester.runAsync(reminders.start);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Follow-ups'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reminders are off'), findsOneWidget);
+      expect(scheduler.permissionRequests, 0);
+
+      scheduler.grantOnRequest = true;
+      await tester.tap(find.text('Allow notifications'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(scheduler.permissionRequests, 1);
+      expect(find.textContaining('Reminders are off'), findsNothing);
+      expect(scheduler.scheduled, hasLength(1));
+    });
+
+    testWidgets('the hint can be put away for the session', (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      final (service, _, reminders) = await pumpApp(tester, navigatorKey: key);
+      await _add(service, 'Call', DateTime(2026, 11, 16));
+      await tester.runAsync(reminders.start);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Follow-ups'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reminders are off'), findsNothing);
+    });
+
+    testWidgets('tapping a reminder opens its record; cold start too', (
+      tester,
+    ) async {
+      final key = GlobalKey<NavigatorState>();
+      final fake = FakeReminderScheduler(granted: true);
+      final (service, scheduler, reminders) = await pumpApp(
+        tester,
+        navigatorKey: key,
+        fake: fake,
+      );
+      final item = await _add(
+        service,
+        'Request quote',
+        DateTime(2026, 11, 16),
+        party: 'BrightSure',
+      );
+      fake.launch = buildReminders(
+        openFollowUps: [item],
+        partyNames: {item.partyId: 'BrightSure'},
+        now: _now,
+        timeZone: fake.timeZone,
+      ).values.single.payload;
+      await tester.pumpAndSettle();
+      // Cold start: the launch notification's record opens.
+      await tester.runAsync(() => startReminders(reminders, key));
+      await tester.pumpAndSettle();
+      final history = tester.widget<PartyHistoryScreen>(
+        find.byType(PartyHistoryScreen),
+      );
+      expect(history.party.name, 'BrightSure');
+      expect(history.highlight, item.id);
+      key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(PartyHistoryScreen), findsNothing);
+
+      // While running.
+      scheduler.tap('${item.id}|at:x|y');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byType(PartyHistoryScreen), findsOneWidget);
+      key.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      // A deleted record explains instead of failing.
+      await service.deleteInteraction(item.id);
+      await tester.runAsync(
+        () => openReminder(service, key, '${item.id}|at:x|y'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('That follow-up no longer exists.'), findsOneWidget);
+      expect(find.byType(PartyHistoryScreen), findsNothing);
+    });
+  });
+}

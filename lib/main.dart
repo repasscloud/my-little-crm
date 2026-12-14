@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'app.dart';
@@ -8,6 +10,8 @@ import 'data/local/party_repository.dart';
 import 'demo/demo_data.dart';
 import 'demo/demo_mode.dart';
 import 'domain/crm_service.dart';
+import 'features/reminders/reminder_reconciler.dart';
+import 'features/reminders/reminders.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,5 +26,21 @@ Future<void> main() async {
     clock: const SystemClock(),
   );
   if (isDemoMode) await seedDemoLedger(service);
-  runApp(MyLittleCrmApp(service: service, demo: isDemoMode));
+  // Reminders start alongside the app and never block startup (#43).
+  final reminders = ReminderReconciler(
+    service: service,
+    scheduler: createReminderScheduler(demo: isDemoMode),
+  );
+  final navigatorKey = GlobalKey<NavigatorState>();
+  runApp(
+    RemindersScope(
+      reminders: reminders,
+      child: MyLittleCrmApp(
+        service: service,
+        demo: isDemoMode,
+        navigatorKey: navigatorKey,
+      ),
+    ),
+  );
+  unawaited(startReminders(reminders, navigatorKey));
 }

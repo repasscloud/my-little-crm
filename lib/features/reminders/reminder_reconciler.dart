@@ -1,0 +1,303 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../domain/crm_service.dart';
+import '../../domain/models.dart';
+import 'reminder_scheduler.dart';
+
+/// Wall-clock time at which all-day follow-ups remind, on their due day.
+const allDayReminderHour = 9;
+
+/// iOS keeps only 64 pending notifications per app (Samsung caps alarms at
+/// 500), so only the soonest reminders are scheduled; the rest follow as
+/// earlier ones fire or are completed.
+const maxScheduledReminders = 60;
+
+const _maxTitle = 60;
+const _maxBody = 120;
+
+/// A stable 31-bit notification id for an interaction UUID: FNV-1a over its
+/// UTF-16 code units, masked to a positive 31-bit int (Android ids are Java
+/// ints).
+///
+/// Two UUIDs can share a hash. [buildReminders] resolves that by visiting
+/// interactions in id order and taking the next free id (linear probing), so
+/// the assignment is deterministic for a given set of follow-ups.
+int reminderIdFor(String interactionId) => _fnv1a(interactionId) & 0x7fffffff;
+
+int _fnv1a(String value) {
+  var hash = 0x811c9dc5;
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash;
+}
+
+String _truncate(String value, int max) {
+  final text = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.length <= max) return text;
+  return '${text.substring(0, max - 1).trimRight()}…';
+}
+
+/// The reminders [openFollowUps] should have at [now]: one per follow-up
+/// whose reminder time is still ahead, keyed by notification id.
+///
+/// Timed follow-ups fire at their due instant. All-day ones fire at
+/// [allDayReminderHour] local time on the due day, scheduled as a wall-clock
+/// time in [timeZone], so a time-zone change reschedules them.
+///
+/// The text is only the party name and the summary, truncated: notifications
+/// can show on a lock screen.
+Map<int, ScheduledReminder> buildReminders({
+  required Iterable<Interaction> openFollowUps,
+  required Map<PartyId, String> partyNames,
+  required DateTime now,
+  required String timeZone,
+  int Function(String interactionId) idFor = reminderIdFor,
+}) {
+  final candidates = <ScheduledReminder>[];
+  final instants = <String, DateTime>{};
+  for (final item in openFollowUps) {
+    final followUp = item.followUp;
+    if (followUp == null || followUp.status != FollowUpStatus.open) continue;
+    final DateTime fireAt;
+    final DateTime instant;
+    final String when;
+    if (followUp.hasTime) {
+      fireAt = followUp.dueAt.toUtc();
+      instant = fireAt;
+      when = 'at:${fireAt.toIso8601String()}';
+    } else {
+      final day = followUp.dueAt.toLocal();
+      fireAt = DateTime(day.year, day.month, day.day, allDayReminderHour);
+      instant = fireAt;
+      when =
+          'day:${fireAt.year}-${fireAt.month}-${fireAt.day}'
+          'T$allDayReminderHour:00@$timeZone';
+    }
+    if (!instant.isAfter(now)) continue;
+    final title = _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle);
+    final body = _truncate(item.summary, _maxBody);
+    final text = _fnv1a('$title\n$body').toRadixString(36);
+    instants[item.id] = instant;
+    candidates.add(
+      ScheduledReminder(
+        id: 0,
+        interactionId: item.id,
+        title: title,
+        body: body,
+        fireAt: fireAt,
+        wallClock: !followUp.hasTime,
+        payload: '${item.id}|$when|$text',
+      ),
+    );
+  }
+  candidates.sort((a, b) {
+    final byTime = instants[a.interactionId]!.compareTo(
+      instants[b.interactionId]!,
+    );
+    return byTime != 0 ? byTime : a.interactionId.compareTo(b.interactionId);
+  });
+  final kept = candidates.take(maxScheduledReminders).toList()
+    ..sort((a, b) => a.interactionId.compareTo(b.interactionId));
+  final result = <int, ScheduledReminder>{};
+  for (final r in kept) {
+    var id = idFor(r.interactionId);
+    while (result.containsKey(id)) {
+      id = (id + 1) & 0x7fffffff;
+    }
+    result[id] = ScheduledReminder(
+      id: id,
+      interactionId: r.interactionId,
+      title: r.title,
+      body: r.body,
+      fireAt: r.fireAt,
+      wallClock: r.wallClock,
+      payload: r.payload,
+    );
+  }
+  return result;
+}
+
+/// Keeps the platform's scheduled notifications in step with the open
+/// follow-ups (#43): at start, on every service revision and on resume (when
+/// the time zone may have changed). It schedules new reminders, reschedules
+/// changed ones and cancels those that were completed, deleted or are past.
+///
+/// It never prompts at start. The first time a revision adds a reminder, it
+/// asks for permission once per session; after that, the follow-ups screen
+/// shows a hint with a way to ask again.
+class ReminderReconciler extends ChangeNotifier {
+  ReminderReconciler({required this.service, required this.scheduler});
+
+  final CrmService service;
+  final ReminderScheduler scheduler;
+
+  AppLifecycleListener? _lifecycle;
+  Set<String>? _known;
+  var _requested = false;
+  var _started = false;
+  var _disposed = false;
+  Future<void>? _running;
+  var _rerun = false;
+  var _rerunMayRequest = false;
+  var _rerunRefreshZone = false;
+
+  /// Whether reminders are working: the scheduler initialised and the
+  /// platform supports them.
+  bool get active => _active;
+  var _active = false;
+
+  ReminderPermission? get permission => _permission;
+  ReminderPermission? _permission;
+
+  /// Whether there are reminders to deliver but no permission to do so.
+  bool get blocked =>
+      _active && _permission == ReminderPermission.notGranted && _wanted > 0;
+  var _wanted = 0;
+
+  /// Initialises the scheduler and reconciles. Never throws: a failure is
+  /// logged and reminders stay off for this session.
+  Future<void> start() async {
+    if (_started || !scheduler.supported) return;
+    _started = true;
+    try {
+      await scheduler.initialize();
+    } catch (error, stack) {
+      debugPrint('Reminders unavailable: $error\n$stack');
+      return;
+    }
+    if (_disposed) return;
+    _active = true;
+    service.revision.addListener(_onRevision);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => reconcile(refreshTimeZone: true),
+    );
+    await reconcile();
+  }
+
+  void _onRevision() => reconcile(mayRequest: true);
+
+  /// Asks for permission again (the hint's button), then reconciles.
+  Future<void> requestPermission() async {
+    if (!_active) return;
+    try {
+      _permission = await scheduler.requestPermission();
+    } catch (error) {
+      debugPrint('Notification permission request failed: $error');
+    }
+    _requested = true;
+    if (!_disposed) notifyListeners();
+    await reconcile();
+  }
+
+  /// Whether the user put the permission hint away for this session.
+  bool get hintDismissed => _hintDismissed;
+  var _hintDismissed = false;
+  void dismissHint() {
+    _hintDismissed = true;
+    notifyListeners();
+  }
+
+  Future<void> openSettings() async {
+    try {
+      await scheduler.openSettings();
+    } catch (error) {
+      debugPrint('Could not open notification settings: $error');
+    }
+  }
+
+  /// Runs one reconciliation at a time; calls made meanwhile are coalesced
+  /// into one more run afterwards.
+  Future<void> reconcile({
+    bool mayRequest = false,
+    bool refreshTimeZone = false,
+  }) {
+    if (!_active || _disposed) return Future.value();
+    if (_running != null) {
+      _rerun = true;
+      _rerunMayRequest |= mayRequest;
+      _rerunRefreshZone |= refreshTimeZone;
+      return _running!;
+    }
+    return _running = _loop(mayRequest, refreshTimeZone);
+  }
+
+  Future<void> _loop(bool mayRequest, bool refreshZone) async {
+    try {
+      while (true) {
+        try {
+          await _reconcileOnce(mayRequest, refreshZone);
+        } catch (error, stack) {
+          debugPrint('Reminder reconciliation failed: $error\n$stack');
+        }
+        if (!_rerun || _disposed) break;
+        mayRequest = _rerunMayRequest;
+        refreshZone = _rerunRefreshZone;
+        _rerun = _rerunMayRequest = _rerunRefreshZone = false;
+      }
+    } finally {
+      _running = null;
+    }
+  }
+
+  Future<void> _reconcileOnce(bool mayRequest, bool refreshZone) async {
+    final zone = refreshZone
+        ? await scheduler.refreshTimeZone()
+        : scheduler.timeZone;
+    final items = await service.outstandingFollowUps();
+    final parties = await service.parties.list();
+    final desired = buildReminders(
+      openFollowUps: items,
+      partyNames: {for (final p in parties) p.id: p.name},
+      now: service.clock.now(),
+      timeZone: zone,
+    );
+    final interactions = {for (final r in desired.values) r.interactionId};
+    final added = _known == null
+        ? const <String>{}
+        : interactions.difference(_known!);
+    _known = interactions;
+
+    var permission = await scheduler.permission();
+    if (permission != ReminderPermission.granted &&
+        mayRequest &&
+        added.isNotEmpty &&
+        !_requested) {
+      _requested = true;
+      permission = await scheduler.requestPermission();
+    }
+    if (_disposed) return;
+    final changed = permission != _permission || desired.length != _wanted;
+    _permission = permission;
+    _wanted = desired.length;
+    if (changed) notifyListeners();
+
+    final granted = permission == ReminderPermission.granted;
+    final pending = await scheduler.pending();
+    final pendingPayloads = <int, String?>{};
+    for (final p in pending) {
+      pendingPayloads[p.id] = p.payload;
+      final want = granted ? desired[p.id] : null;
+      if (want == null || want.payload != p.payload) {
+        await scheduler.cancel(p.id);
+        pendingPayloads.remove(p.id);
+      }
+    }
+    if (!granted) return;
+    for (final reminder in desired.values) {
+      if (pendingPayloads[reminder.id] == reminder.payload) continue;
+      await scheduler.schedule(reminder);
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    service.revision.removeListener(_onRevision);
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+}

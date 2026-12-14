@@ -24,8 +24,13 @@ class MyLittleCrmApp extends StatefulWidget {
     this.service,
     this.dateLocale,
     this.demo = false,
+    this.navigatorKey,
   });
   final CrmService? service;
+
+  /// Lets code outside the widget tree navigate, e.g. to open the record of a
+  /// tapped reminder (#43).
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   /// Shows the demo banner: the data is sample data and is thrown away (#30).
   final bool demo;
@@ -44,6 +49,7 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: widget.navigatorKey,
     title: 'My Little CRM',
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff315dce)),
