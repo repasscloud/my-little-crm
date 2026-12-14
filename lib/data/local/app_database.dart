@@ -16,21 +16,22 @@ class AppDatabase {
   /// Opens the persistent database (native platforms only; the web build is
   /// in-memory only and throws [UnsupportedError]).
   ///
-  /// Before upgrading an older schema, the file is copied to
+  /// Before upgrading an older schema, a self-contained backup is written to
   /// `crm.sqlite.pre-v<old>-<time>.bak` beside it (newest 3 kept); if that
-  /// copy fails, nothing is upgraded (#80). [copyFile] replaces the copy in
-  /// tests. A failed open or upgrade closes its connection and leaves the
+  /// fails, nothing is upgraded (#80). [writeBackup] replaces the backup
+  /// writer in tests. A failed open or upgrade closes its connection and leaves the
   /// file as it was; it is never reset.
   static Future<AppDatabase> open({
     String? path,
     bool useFfi = false,
-    @visibleForTesting Future<void> Function(String from, String to)? copyFile,
+    @visibleForTesting
+    Future<void> Function(String from, String to)? writeBackup,
   }) async {
     final database = await platform.openFileDatabase(
       path,
       fileName: fileName,
       useFfi: useFfi,
-      copyFile: copyFile,
+      writeBackup: writeBackup,
       options: OpenDatabaseOptions(
         version: schemaVersion,
         onConfigure: (db) async {

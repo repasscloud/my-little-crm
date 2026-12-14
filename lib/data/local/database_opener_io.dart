@@ -3,6 +3,7 @@
 // so the web build never sees dart:io, dart:ffi or the sqflite plugin (#30).
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as native;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -25,23 +26,20 @@ Future<String> defaultDatabasePath(
       getApplicationSupportDirectory,
 }) async => '${(await supportDirectory()).path}/$fileName';
 
-/// Copies one file to another (replaced by tests to inject failures).
-typedef CopyFile = Future<void> Function(String from, String to);
-
-Future<void> _copyFile(String from, String to) async {
-  await File(from).copy(to);
-}
+/// Writes a backup of the database file `from` to the new file `to`
+/// (replaced by tests to inject failures).
+typedef WriteBackup = Future<void> Function(String from, String to);
 
 /// Opens (creating if needed) the database file at [path], or at
 /// [defaultDatabasePath] when it is null. When the file is at an older schema
-/// than `options.version`, it is first copied aside with
+/// than `options.version`, a backup is written first with
 /// [backupBeforeUpgrade] (#80).
 Future<Database> openFileDatabase(
   String? path, {
   required String fileName,
   required bool useFfi,
   required OpenDatabaseOptions options,
-  CopyFile? copyFile,
+  WriteBackup? writeBackup,
 }) async {
   final factory =
       !useFfi && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)
@@ -56,7 +54,7 @@ Future<Database> openFileDatabase(
       factory,
       location,
       targetVersion: target,
-      copyFile: copyFile ?? _copyFile,
+      writeBackup: writeBackup,
     );
   }
   return factory.openDatabase(location, options: options);
@@ -67,58 +65,96 @@ const keptUpgradeBackups = 3;
 
 final _backupName = RegExp(r'\.pre-v(\d+)-(\d{8}T\d{9}Z)\.bak$');
 
-/// Before a schema upgrade, copies the database file (and its `-wal` and
-/// `-shm` files, if present) to `<file>.pre-v<old>-<UTC time>.bak` beside it,
-/// keeping the newest [keptUpgradeBackups] (#80). Returns the backup path, or
-/// null when there is nothing to upgrade.
+/// Before a schema upgrade, writes a backup of the database to
+/// `<file>.pre-v<old>-<UTC time>.bak` beside it, keeping the newest
+/// [keptUpgradeBackups] (#80). Returns the backup path, or null when there is
+/// nothing to upgrade.
 ///
-/// The version is read through a short read-only connection that is closed
-/// before copying, so no write transaction is open during the copy. If the
-/// copy fails, the partial backup is removed and the error is rethrown, so
-/// the upgrade does not run and the original is untouched.
+/// The backup is one self-contained SQLite file: `VACUUM INTO` on a
+/// read-only connection, so anything still in a `-wal` file is included and
+/// no write transaction is open. On SQLite older than 3.27 (Android 7 to 10)
+/// the WAL is checkpointed instead and the file copied. The backup is written
+/// under a temporary name and renamed when complete; if writing fails, the
+/// partial file is removed and the error rethrown, so the upgrade does not run
+/// and the original is untouched.
 Future<String?> backupBeforeUpgrade(
   DatabaseFactory factory,
   String path, {
   required int targetVersion,
-  CopyFile copyFile = _copyFile,
+  WriteBackup? writeBackup,
   DateTime? now,
+  @visibleForTesting bool vacuumInto = true,
 }) async {
   if (!File(path).existsSync()) return null;
   final probe = await factory.openDatabase(
     path,
     options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
   );
-  final int version;
+  final String backup;
+  final partial = File('$path.backup-in-progress');
   try {
-    version = await probe.getVersion();
-  } finally {
-    await probe.close();
-  }
-  // 0 is a new, empty file: onCreate runs, there is nothing to protect.
-  if (version == 0 || version >= targetVersion) return null;
-
-  final stamp = (now ?? DateTime.now())
-      .toUtc()
-      .toIso8601String()
-      .replaceAll(RegExp(r'[-:.]'), '')
-      .substring(0, 18);
-  final backup = '$path.pre-v$version-${stamp}Z.bak';
-  final copied = <String>[];
-  try {
-    for (final suffix in ['', '-wal', '-shm']) {
-      if (suffix.isNotEmpty && !File('$path$suffix').existsSync()) continue;
-      copied.add('$backup$suffix');
-      await copyFile('$path$suffix', '$backup$suffix');
-    }
-  } catch (_) {
-    for (final file in copied) {
-      final partial = File(file);
+    final version = await probe.getVersion();
+    // 0 is a new, empty file: onCreate runs, there is nothing to protect.
+    if (version == 0 || version >= targetVersion) return null;
+    final stamp = (now ?? DateTime.now())
+        .toUtc()
+        .toIso8601String()
+        .replaceAll(RegExp(r'[-:.]'), '')
+        .substring(0, 18);
+    backup = '$path.pre-v$version-${stamp}Z.bak';
+    if (partial.existsSync()) partial.deleteSync();
+    try {
+      if (writeBackup != null) {
+        await writeBackup(path, partial.path);
+      } else if (vacuumInto && await _vacuumInto(probe, partial.path)) {
+        // Written.
+      } else {
+        await probe.close();
+        await _checkpointedCopy(factory, path, partial.path);
+      }
+    } catch (_) {
       if (partial.existsSync()) partial.deleteSync();
+      rethrow;
     }
-    rethrow;
+  } finally {
+    if (probe.isOpen) await probe.close();
   }
+  partial.renameSync(backup);
   _pruneBackups(path);
   return backup;
+}
+
+/// Returns false when this SQLite has no `VACUUM INTO` (before 3.27).
+Future<bool> _vacuumInto(Database source, String target) async {
+  try {
+    await source.execute('VACUUM INTO ?', [target]);
+    return true;
+  } on DatabaseException catch (error) {
+    if (error.toString().contains('syntax error')) return false;
+    rethrow;
+  }
+}
+
+/// Older SQLite: fold any WAL into the main file, close, then copy it.
+Future<void> _checkpointedCopy(
+  DatabaseFactory factory,
+  String path,
+  String target,
+) async {
+  final db = await factory.openDatabase(
+    path,
+    options: OpenDatabaseOptions(singleInstance: false),
+  );
+  try {
+    await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+  } finally {
+    await db.close();
+  }
+  final wal = File('$path-wal');
+  if (wal.existsSync() && wal.lengthSync() > 0) {
+    throw StateError('The database log could not be folded into the backup');
+  }
+  await File(path).copy(target);
 }
 
 void _pruneBackups(String path) {
@@ -132,10 +168,7 @@ void _pruneBackups(String path) {
           (entry, _backupName.firstMatch(n)!.group(2)!),
   ]..sort((a, b) => b.$2.compareTo(a.$2)); // Newest first.
   for (final (old, _) in backups.skip(keptUpgradeBackups)) {
-    for (final suffix in ['', '-wal', '-shm']) {
-      final companion = File('${old.path}$suffix');
-      if (companion.existsSync()) companion.deleteSync();
-    }
+    old.deleteSync();
   }
 }
 

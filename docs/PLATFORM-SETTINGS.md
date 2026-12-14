@@ -202,29 +202,42 @@ Developer ID or Mac App Store signing with a fixed Team ID avoids this.
 ### Copies made before a schema upgrade
 
 When an app update raises the database schema version, `AppDatabase.open`
-first copies the file aside in the same folder (#80):
+first writes a backup in the same folder (#80):
 
 ```
 crm.sqlite.pre-v<old version>-<UTC yyyyMMddTHHmmssSSS>Z.bak
 ```
 
-Any `crm.sqlite-wal` / `crm.sqlite-shm` files are copied too, as `….bak-wal` /
-`….bak-shm`. The app doesn't enable WAL itself, so normally there are none.
+- **The backup is one self-contained SQLite file.** It is written with
+  `VACUUM INTO`, so it includes anything still in a `crm.sqlite-wal` file.
+  There are never `.bak-wal` or `.bak-shm` files to keep with it. On SQLite
+  older than 3.27 (Android 7–10) the WAL is folded into `crm.sqlite` with a
+  checkpoint and the file is copied instead. The result is still one file.
+- **No write is in progress.** The version check and `VACUUM INTO` run on a
+  short read-only connection, which is closed before the upgrade opens the
+  file for writing.
+- **A failed backup stops the upgrade.** The backup is written under a
+  temporary name and renamed only when it is complete. If writing fails, the
+  partial file is deleted, the upgrade does not run, and `crm.sqlite` is
+  untouched. The app shows its startup error with **Try again** (#72).
+- **Only the newest 3 backups are kept.** Older ones are deleted after a
+  successful backup.
+- **Only native files are backed up.** The web build and the demo use
+  in-memory databases and never write backups.
 
-- The version is read through a short read-only connection that is closed
-  before copying, so no write is in progress during the copy.
-- If the copy fails, the upgrade does not run and `crm.sqlite` is untouched.
-  The app shows its startup error with **Try again** (#72).
-- Only the newest 3 copies are kept. Older ones are deleted after a
-  successful copy.
-- To restore one, quit the app and rename the `.bak` file to `crm.sqlite`,
-  replacing the current file. The next launch upgrades it again, and makes a
-  new copy first.
-- This happens only for native files. The web build and the demo use
-  in-memory databases and never make copies.
+To restore a backup:
+
+1. Quit the app.
+2. Move `crm.sqlite` out of the folder, together with any `crm.sqlite-wal`
+   and `crm.sqlite-shm` files. Leaving an old `-wal` or `-shm` file behind
+   would mix it with the restored file.
+3. Copy the `.bak` file to `crm.sqlite`.
+
+The next launch upgrades the restored file again, writing a new backup first.
 
 `test/data/pre_migration_backup_test.dart` covers this on schema 1, 2 and 3
-fixture files.
+fixture files, including a WAL-mode file and these restore steps followed
+literally.
 
 ## Tests and CI tied to these settings
 

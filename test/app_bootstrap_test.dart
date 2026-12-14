@@ -198,7 +198,7 @@ void main() {
             path: path,
             useFfi: true,
             // The first attempt fails while copying, before any upgrade.
-            copyFile: attempts == 1
+            writeBackup: attempts == 1
                 ? (from, to) async => throw const FileSystemException('full')
                 : null,
           );
