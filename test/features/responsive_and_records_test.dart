@@ -158,7 +158,10 @@ void main() {
       await tester.tap(find.text('Delete party'));
       await tester.pumpAndSettle();
       expect(
-        find.text('This also deletes 2 interactions. This cannot be undone.'),
+        find.text(
+          'This also deletes 2 interactions. You can undo this for a few '
+          'seconds.',
+        ),
         findsOneWidget,
       );
       await tester.tap(find.text('Delete party and 2'));
@@ -168,6 +171,20 @@ void main() {
       expect(find.text('BrightSure'), findsNothing);
       expect(find.text('Brightsure Ins.'), findsOneWidget);
       expect(await service.searchInteractions('Quote'), isEmpty);
+
+      // Undo brings back the party and both interactions (#81).
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('BrightSure'), findsOneWidget);
+      expect(await service.searchInteractions('Quote'), hasLength(1));
+      expect(
+        await service.partyInteractionCount(
+          (await service.parties.list())
+              .firstWhere((p) => p.name == 'BrightSure')
+              .id,
+        ),
+        2,
+      );
     });
   });
 
@@ -229,6 +246,14 @@ void main() {
       expect(find.text('Typo record'), findsOneWidget);
       expect(find.text('Quote call'), findsOneWidget);
       expect(await service.parties.list(), hasLength(1));
+
+      // Undo recreates the merged-away party with its interaction (#81).
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Typo record'), findsNothing);
+      final parties = await service.parties.list();
+      expect(parties.map((p) => p.name), ['BrightSure', 'Brightsure Ins.']);
+      expect(await service.partyInteractionCount(parties.last.id), 1);
     });
   });
 

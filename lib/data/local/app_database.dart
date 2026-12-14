@@ -258,17 +258,27 @@ class AppDatabase {
     return (await _party(current.single)).copyWith(name: name);
   });
 
-  Future<void> mergeParties({
+  /// Returns the removed source party and exactly the IDs that moved (#81).
+  Future<MergeRecord> mergeParties({
     required PartyId source,
     required PartyId target,
   }) => _database.transaction((transaction) async {
     final found = await transaction.query(
       'parties',
-      columns: ['id'],
       where: 'id IN (?, ?)',
       whereArgs: [source, target],
     );
     if (found.length != 2) throw StateError('Party no longer exists');
+    final moved = [
+      for (final row in await transaction.query(
+        'interactions',
+        columns: ['id'],
+        where: 'party_id = ?',
+        whereArgs: [source],
+        orderBy: 'id',
+      ))
+        row['id']! as String,
+    ];
     await transaction.update(
       'interactions',
       {'party_id': target},
@@ -276,10 +286,60 @@ class AppDatabase {
       whereArgs: [source],
     );
     await transaction.delete('parties', where: 'id = ?', whereArgs: [source]);
+    return MergeRecord(
+      source: await _party(found.singleWhere((r) => r['id'] == source)),
+      target: target,
+      moved: moved,
+    );
   });
 
-  Future<void> deleteParty(PartyId id) =>
+  /// Undoes [mergeParties] in one transaction, or refuses without changes.
+  Future<void> unmergeParties(MergeRecord record) => _database.transaction((
+    transaction,
+  ) async {
+    await _refuseClash(record.source, transaction);
+    for (final slice in _slices(record.moved)) {
+      final rows = await transaction.query(
+        'interactions',
+        columns: ['id'],
+        where:
+            'party_id = ? AND id IN (${List.filled(slice.length, '?').join(', ')})',
+        whereArgs: [record.target, ...slice],
+      );
+      if (rows.length != slice.length) {
+        throw StateError(undoChangedMessage);
+      }
+    }
+    await _insertParty(record.source, transaction);
+    for (final slice in _slices(record.moved)) {
+      await transaction.update(
+        'interactions',
+        {'party_id': record.source.id},
+        where: 'id IN (${List.filled(slice.length, '?').join(', ')})',
+        whereArgs: slice,
+      );
+    }
+  });
+
+  /// Deletes a party and its interactions, returning everything removed so
+  /// the delete can be undone (#81).
+  Future<PartyArchive?> deleteParty(PartyId id) =>
       _database.transaction((transaction) async {
+        final rows = await transaction.query(
+          'parties',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (rows.isEmpty) return null;
+        final interactions = await _load(
+          await transaction.query(
+            'interactions',
+            where: 'party_id = ?',
+            whereArgs: [id],
+            orderBy: 'timestamp ASC, id ASC',
+          ),
+          transaction,
+        );
         // Delete interactions explicitly (rather than relying only on the
         // cascade) so the FTS delete trigger runs for each row.
         await transaction.delete(
@@ -288,7 +348,53 @@ class AppDatabase {
           whereArgs: [id],
         );
         await transaction.delete('parties', where: 'id = ?', whereArgs: [id]);
+        return PartyArchive(
+          party: await _party(rows.single),
+          interactions: interactions,
+        );
       });
+
+  /// Undoes [deleteParty] with the original IDs in one transaction, or
+  /// refuses without changes.
+  Future<void> restorePartyArchive(PartyArchive archive) =>
+      _database.transaction((transaction) async {
+        await _refuseClash(archive.party, transaction);
+        final ids = [for (final i in archive.interactions) i.id];
+        for (final slice in _slices(ids)) {
+          final existing = await transaction.query(
+            'interactions',
+            columns: ['id'],
+            where: 'id IN (${List.filled(slice.length, '?').join(', ')})',
+            whereArgs: slice,
+            limit: 1,
+          );
+          if (existing.isNotEmpty) throw StateError(undoChangedMessage);
+        }
+        await _insertParty(archive.party, transaction);
+        for (final item in archive.interactions) {
+          await _insertInteraction(transaction, item);
+        }
+      });
+
+  /// Refuses an undo when a party with [party]'s ID or folded name exists.
+  Future<void> _refuseClash(Party party, Transaction transaction) async {
+    final clash = await transaction.query(
+      'parties',
+      where: 'id = ? OR name_search = ?',
+      whereArgs: [party.id, party.name.toLowerCase()],
+      limit: 1,
+    );
+    if (clash.isNotEmpty) {
+      throw StateError(undoNameClashMessage(clash.single['name']! as String));
+    }
+  }
+
+  static Iterable<List<String>> _slices(List<String> ids) sync* {
+    const size = 500;
+    for (var start = 0; start < ids.length; start += size) {
+      yield ids.sublist(start, (start + size).clamp(0, ids.length));
+    }
+  }
 
   /// Inserts [party]. Its [Party.createdAt] must be set by the caller (the
   /// repository's or service's clock, or the imported value: #76).
@@ -309,15 +415,69 @@ class AppDatabase {
   /// Finds the party named like [candidate] (or inserts [candidate]) and
   /// saves the interaction [build] returns for it, in one transaction, so a
   /// failed write never leaves a new, empty party behind (#74).
+  /// With [mustExist], the interaction is changed as by [updateInteraction].
   Future<Interaction> saveWithParty(
     Party candidate,
-    Interaction Function(Party party) build,
-  ) => _database.transaction((transaction) async {
+    Interaction Function(Party party) build, {
+    bool mustExist = false,
+  }) => _database.transaction((transaction) async {
     final party =
         await _partyByName(candidate.name, transaction) ??
         await _insertParty(candidate, transaction);
-    return _write(transaction, build(party));
+    final item = build(party);
+    return mustExist ? _update(transaction, item) : _write(transaction, item);
   });
+
+  /// Changes an existing interaction in place. If it was deleted meanwhile,
+  /// throws [interactionGoneMessage] instead of recreating it (#103).
+  Future<Interaction> updateInteraction(Interaction input) =>
+      _database.transaction((transaction) => _update(transaction, input));
+
+  Future<Interaction> _update(Transaction transaction, Interaction item) async {
+    final changed = await transaction.update(
+      'interactions',
+      {
+        'party_id': item.partyId,
+        'summary': item.summary,
+        'summary_search': item.summary.toLowerCase(),
+        'timestamp': _utc(item.timestamp),
+        'method': item.method.name,
+        'contact_name': item.contactName,
+        'contact_name_search': item.contactName?.toLowerCase(),
+        'commitment': item.commitment,
+        'follow_up_due_at': item.followUp == null
+            ? null
+            : _utc(item.followUp!.dueAt),
+        'follow_up_status': item.followUp?.status.name,
+        'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+      },
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    if (changed == 0) throw StateError(interactionGoneMessage);
+    await transaction.delete(
+      'interaction_references',
+      where: 'interaction_id = ?',
+      whereArgs: [item.id],
+    );
+    for (final reference in item.referenceNumbers) {
+      await transaction.insert('interaction_references', {
+        'interaction_id': item.id,
+        'value': reference,
+        'value_search': reference.toLowerCase(),
+      });
+      debugFailpoint?.call('reference-written');
+    }
+    final createdAt = await transaction.query(
+      'interactions',
+      columns: ['created_at'],
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    return item.copyWith(
+      createdAt: DateTime.parse(createdAt.single['created_at']! as String),
+    );
+  }
 
   /// Marks an open follow-up completed in one statement, without rewriting
   /// the rest of the record from a possibly stale copy. Returns whether a

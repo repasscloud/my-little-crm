@@ -17,15 +17,34 @@ abstract interface class PartyRepository {
   Future<Party> rename(PartyId id, String name);
 
   /// Moves every interaction of [source] to [target] and removes [source],
-  /// atomically.
-  Future<void> merge({required PartyId source, required PartyId target});
+  /// atomically. Returns what changed, for [unmerge].
+  Future<MergeRecord> merge({required PartyId source, required PartyId target});
 
-  /// Removes a party and all of its interactions.
-  Future<void> delete(PartyId id);
+  /// Undoes [merge] atomically: recreates the source party with its ID, name
+  /// and `createdAt`, and moves exactly the recorded interactions back. Throws
+  /// a [StateError] (and changes nothing) if a party with that ID or folded
+  /// name exists, or any recorded interaction is gone or no longer with the
+  /// target.
+  Future<void> unmerge(MergeRecord record);
+
+  /// Removes a party and all of its interactions, atomically, returning what
+  /// was removed (null if the party did not exist).
+  Future<PartyArchive?> delete(PartyId id);
+
+  /// Undoes [delete] atomically with the original IDs. Throws a [StateError]
+  /// (and changes nothing) if a party with that ID or folded name, or any of
+  /// the interaction IDs, exists again.
+  Future<void> restoreArchive(PartyArchive archive);
 }
 
 abstract interface class InteractionRepository {
+  /// Creates or replaces an interaction (creates and undo of a delete).
   Future<Interaction> save(Interaction value);
+
+  /// Changes an existing interaction, keeping its `createdAt`. Throws a
+  /// [StateError] with [interactionGoneMessage] if it no longer exists,
+  /// rather than recreating it (#103).
+  Future<Interaction> update(Interaction value);
 
   /// Saves every item atomically where the store supports transactions.
   Future<void> saveAll(List<Interaction> values);
@@ -56,10 +75,12 @@ abstract interface class InteractionRepository {
   /// party, as one atomic operation (#74). If anything fails, no record
   /// changes and no new party is kept. A saved interaction that already
   /// exists keeps its original `createdAt`.
+  /// With [mustExist], the interaction is changed as by [update].
   Future<Interaction> saveWithParty(
     String partyName,
     Interaction Function(Party party) build, {
     required DateTime partyCreatedAt,
+    bool mustExist = false,
   });
 
   /// Marks the open follow-up of [id] completed, changing nothing else.
@@ -162,16 +183,63 @@ class MemoryPartyRepository implements PartyRepository {
   }
 
   @override
-  Future<void> merge({required PartyId source, required PartyId target}) async {
-    if (!_items.containsKey(target)) throw StateError('Party no longer exists');
-    _interactions?._reassign(source, target);
+  Future<MergeRecord> merge({
+    required PartyId source,
+    required PartyId target,
+  }) async {
+    final party = _items[source];
+    if (party == null || !_items.containsKey(target)) {
+      throw StateError('Party no longer exists');
+    }
+    final moved = _interactions?._reassign(source, target) ?? const [];
     _items.remove(source);
+    return MergeRecord(source: party, target: target, moved: moved);
   }
 
   @override
-  Future<void> delete(PartyId id) async {
-    _interactions?._removeParty(id);
-    _items.remove(id);
+  Future<void> unmerge(MergeRecord record) async {
+    _refuseClash(record.source);
+    final items = _interactions?._items ?? const <InteractionId, Interaction>{};
+    if (record.moved.any((id) => items[id]?.partyId != record.target)) {
+      throw StateError(undoChangedMessage);
+    }
+    _items[record.source.id] = record.source;
+    for (final id in record.moved) {
+      items[id] = items[id]!.copyWith(partyId: record.source.id);
+    }
+  }
+
+  @override
+  Future<PartyArchive?> delete(PartyId id) async {
+    final party = _items.remove(id);
+    final removed = _interactions?._removeParty(id) ?? const [];
+    return party == null
+        ? null
+        : PartyArchive(party: party, interactions: removed);
+  }
+
+  @override
+  Future<void> restoreArchive(PartyArchive archive) async {
+    _refuseClash(archive.party);
+    final items = _interactions?._items ?? const <InteractionId, Interaction>{};
+    if (archive.interactions.any((i) => items.containsKey(i.id))) {
+      throw StateError(undoChangedMessage);
+    }
+    _items[archive.party.id] = archive.party;
+    for (final item in archive.interactions) {
+      items[item.id] = item;
+    }
+  }
+
+  void _refuseClash(Party party) {
+    final clash = _items.values
+        .where(
+          (p) =>
+              p.id == party.id ||
+              p.name.toLowerCase() == party.name.toLowerCase(),
+        )
+        .firstOrNull;
+    if (clash != null) throw StateError(undoNameClashMessage(clash.name));
   }
 }
 
@@ -188,6 +256,13 @@ class MemoryInteractionRepository implements InteractionRepository {
   /// party must exist when a party store is linked (the foreign key).
   @override
   Future<Interaction> save(Interaction value) async => _put(value);
+
+  @override
+  Future<Interaction> update(Interaction value) async {
+    if (!_items.containsKey(value.id)) throw StateError(interactionGoneMessage);
+    return save(value);
+  }
+
   @override
   Future<void> saveAll(List<Interaction> values) async {
     final store = parties;
@@ -309,6 +384,7 @@ class MemoryInteractionRepository implements InteractionRepository {
     String partyName,
     Interaction Function(Party party) build, {
     required DateTime partyCreatedAt,
+    bool mustExist = false,
   }) async {
     final store = parties;
     if (store is! MemoryPartyRepository) {
@@ -317,14 +393,16 @@ class MemoryInteractionRepository implements InteractionRepository {
       final party =
           await store?.findOrCreate(partyName) ??
           (throw StateError('Link a party repository to save'));
-      return save(build(party));
+      final item = build(party);
+      return mustExist ? update(item) : save(item);
     }
     final (party, isNew) = store._resolve(partyName, partyCreatedAt);
     // Store the party first so a concurrent save of the same name finds it,
     // and take it back out if this save fails and nothing else uses it.
     if (isNew) store._items[party.id] = party;
     try {
-      return await save(build(party));
+      final item = build(party);
+      return await (mustExist ? update(item) : save(item));
     } catch (_) {
       if (isNew && !_items.values.any((i) => i.partyId == party.id)) {
         store._items.remove(party.id);
@@ -379,14 +457,19 @@ class MemoryInteractionRepository implements InteractionRepository {
     await saveAll(interactions);
   }
 
-  void _reassign(PartyId source, PartyId target) {
-    for (final item in _items.values.toList()) {
-      if (item.partyId == source) {
-        _items[item.id] = item.copyWith(partyId: target);
-      }
-    }
-  }
+  /// Returns the IDs that moved.
+  List<InteractionId> _reassign(PartyId source, PartyId target) => [
+    for (final item in _items.values.toList())
+      if (item.partyId == source)
+        (_items[item.id] = item.copyWith(partyId: target)).id,
+  ];
 
-  void _removeParty(PartyId id) =>
-      _items.removeWhere((_, item) => item.partyId == id);
+  /// Returns the removed interactions, oldest first.
+  List<Interaction> _removeParty(PartyId id) {
+    final removed = _oldestFirst().where((i) => i.partyId == id).toList();
+    for (final item in removed) {
+      _items.remove(item.id);
+    }
+    return removed;
+  }
 }

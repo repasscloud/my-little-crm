@@ -183,7 +183,10 @@ class _InteractionEditorState extends State<InteractionEditor> {
       if (mounted) {
         setState(() {
           saving = false;
-          error = 'Could not save. Please try again.';
+          error =
+              caught is StateError && caught.message == interactionGoneMessage
+              ? interactionGoneMessage
+              : 'Could not save. Please try again.';
         });
       }
     }

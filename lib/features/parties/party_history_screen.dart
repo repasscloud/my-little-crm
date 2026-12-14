@@ -205,11 +205,43 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     if (ok) await _merge(target);
   }
 
+  /// Shows [text] with an Undo action (#81). The messenger outlives this
+  /// screen, so Undo still works after it has closed.
+  void _offerUndo(String text, Future<void> Function() undo) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            try {
+              await undo();
+              say('Undone');
+            } on StateError catch (error, stackTrace) {
+              logError('party_history_screen: undo refused', error, stackTrace);
+              say(error.message);
+            } catch (error, stackTrace) {
+              logError('party_history_screen: undo failed', error, stackTrace);
+              say('Could not undo. Please try again.');
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _merge(Party target) async {
     _leaving = true;
     try {
-      await service.mergeParties(source: party.id, target: target.id);
-      _message('Merged into ${target.name}');
+      final record = await service.mergeParties(
+        source: party.id,
+        target: target.id,
+      );
+      _offerUndo('Merged into ${target.name}', () => service.undoMerge(record));
       if (mounted) _leave(target);
     } catch (error, stackTrace) {
       logError('party_history_screen: _merge failed', error, stackTrace);
@@ -230,15 +262,24 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     final ok = await _confirm(
       title: 'Delete "${party.name}"?',
       body: count == 0
-          ? 'This party has no interactions. This cannot be undone.'
-          : 'This also deletes ${_interactions(count)}. This cannot be undone.',
+          ? 'This party has no interactions. You can undo this for a few '
+                'seconds.'
+          : 'This also deletes ${_interactions(count)}. You can undo this for '
+                'a few seconds.',
       action: count == 0 ? 'Delete party' : 'Delete party and $count',
     );
     if (!ok) return;
     _leaving = true;
     try {
-      await service.deleteParty(party.id);
-      _message('Deleted ${party.name}');
+      final archive = await service.deleteParty(party.id);
+      if (archive != null) {
+        _offerUndo(
+          'Deleted ${party.name}',
+          () => service.undoDeleteParty(archive),
+        );
+      } else {
+        _message('Deleted ${party.name}');
+      }
       if (mounted) _leave(null);
     } catch (error, stackTrace) {
       logError('party_history_screen: _delete failed', error, stackTrace);

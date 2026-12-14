@@ -32,8 +32,15 @@ class LocalPartyRepository implements PartyRepository {
   Future<Party> rename(PartyId id, String name) =>
       _database.renameParty(id, name.trim());
   @override
-  Future<void> merge({required PartyId source, required PartyId target}) =>
-      _database.mergeParties(source: source, target: target);
+  Future<MergeRecord> merge({
+    required PartyId source,
+    required PartyId target,
+  }) => _database.mergeParties(source: source, target: target);
   @override
-  Future<void> delete(PartyId id) => _database.deleteParty(id);
+  Future<void> unmerge(MergeRecord record) => _database.unmergeParties(record);
+  @override
+  Future<PartyArchive?> delete(PartyId id) => _database.deleteParty(id);
+  @override
+  Future<void> restoreArchive(PartyArchive archive) =>
+      _database.restorePartyArchive(archive);
 }
