@@ -71,8 +71,10 @@ to folds and split screens, and many data-safety fixes.
 - **Split View and folds** (#105): the list and detail panes share the window
   in proportion, fall back to one pane when two won't fit, and keep content
   clear of a hinge or fold.
-- An editor keyboard action bar and a fold-aware editor layout for iPhone Duo
-  (#67): *pending; to be described when its pull request opens.*
+- While the on-screen keyboard is up, the editor shows a Save / Follow-up /
+  Done bar just above it, so Save is always reachable and can't submit twice.
+  On foldables that report a fold (iPhone Duo, Android), the editor stays
+  above a horizontal fold or moves into one half of a vertical one (#67).
 
 ### Changed
 
