@@ -3,10 +3,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
 import 'package:my_little_crm/core/clock.dart';
 import 'package:my_little_crm/data/local/app_database.dart';
+import 'package:my_little_crm/data/local/database_opener_io.dart';
 import 'package:my_little_crm/data/local/interaction_repository.dart';
 import 'package:my_little_crm/data/local/party_repository.dart';
 import 'package:my_little_crm/demo/demo_data.dart';
@@ -29,7 +31,24 @@ Future<CrmService> _demoService() async {
   return service;
 }
 
+/// Records every request for an app directory, which is how the real ledger
+/// file is located (`defaultDatabasePath`).
+List<MethodCall> _watchLedgerLocation() {
+  const channel = MethodChannel('plugins.flutter.io/path_provider');
+  final calls = <MethodCall>[];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    calls.add(call);
+    return Directory.systemTemp.path;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return calls;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('the flag is off unless --dart-define=DEMO_MODE=true', () {
     expect(demoModeFlag, isFalse);
     expect(isDemoMode, isFalse); // Tests run on the VM, not the web.
@@ -156,6 +175,72 @@ void main() {
           '      : await AppDatabase.open()',
         ),
       );
+    });
+  });
+
+  group('isolation', () {
+    test('the ledger-location watch sees a real lookup', () async {
+      // Proves the watch below would notice the real ledger being located.
+      final calls = _watchLedgerLocation();
+      await defaultDatabasePath(AppDatabase.fileName);
+      expect(calls, isNotEmpty);
+    });
+
+    test(
+      'opening and seeding the demo never locates the ledger file',
+      () async {
+        final calls = _watchLedgerLocation();
+        final service = await _demoService();
+        expect(await service.parties.list(), hasLength(8));
+        expect(calls, isEmpty);
+      },
+    );
+
+    testWidgets('the demo app never locates the ledger file', (tester) async {
+      final calls = _watchLedgerLocation();
+      await tester.pumpWidget(const MyLittleCrmApp(demo: true));
+      await tester.pumpAndSettle();
+      expect(find.text(demoBannerText), findsOneWidget);
+      expect(calls, isEmpty);
+    });
+
+    test('in-memory databases share nothing and keep nothing', () async {
+      final demo = await _demoService();
+      await demo.createInteraction(
+        const CreateInteractionCommand(
+          partyName: 'Only In This Tab',
+          summary: 'Should vanish',
+        ),
+      );
+      Future<CrmService> fresh() async {
+        final db = await AppDatabase.inMemory();
+        addTearDown(db.close);
+        return CrmService(
+          parties: LocalPartyRepository(db),
+          interactions: LocalInteractionRepository(db),
+          clock: FixedClock(_now),
+        );
+      }
+
+      // Another open while the first is alive sees an empty ledger.
+      final other = await fresh();
+      expect(await other.parties.list(), isEmpty);
+      expect(await other.searchInteractions('vanish'), isEmpty);
+    });
+
+    test('a closed in-memory database is gone on the next open', () async {
+      final first = await AppDatabase.inMemory();
+      final service = CrmService(
+        parties: LocalPartyRepository(first),
+        interactions: LocalInteractionRepository(first),
+        clock: FixedClock(_now),
+      );
+      await seedDemoLedger(service);
+      await first.close();
+      final next = await AppDatabase.inMemory();
+      addTearDown(next.close);
+      expect(await LocalPartyRepository(next).list(), isEmpty);
+      expect(await LocalInteractionRepository(next).count(), 0);
     });
   });
 }
