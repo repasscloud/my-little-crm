@@ -158,11 +158,11 @@ class LedgerTransfer {
 
   Future<void> importExport(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    void say(String text) =>
-        messenger.showSnackBar(SnackBar(content: Text(text)));
     try {
       if ((await service.parties.list()).isNotEmpty) {
-        say(CrmService.ledgerNotEmptyMessage);
+        messenger.showSnackBar(
+          const SnackBar(content: Text(CrmService.ledgerNotEmptyMessage)),
+        );
         return;
       }
       final picked = await FilePicker.pickFile(
@@ -172,7 +172,30 @@ class LedgerTransfer {
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
-      final ledger = LedgerSnapshot.fromJson(utf8.decode(bytes));
+      if (!context.mounted) return;
+      await importBytes(context, bytes);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not import. Please try again.')),
+      );
+    }
+  }
+
+  /// Validates [bytes] as an export, asks for confirmation and imports it.
+  /// A file that fails validation is refused with its specific reason before
+  /// the confirmation, and nothing is written (#63).
+  Future<void> importBytes(BuildContext context, List<int> bytes) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    try {
+      final String source;
+      try {
+        source = utf8.decode(bytes);
+      } on FormatException {
+        throw const FormatException('This file is not valid JSON.');
+      }
+      final ledger = LedgerSnapshot.fromJson(source);
       if (!context.mounted) return;
       final ok = await showDialog<bool>(
         context: context,
@@ -196,7 +219,10 @@ class LedgerTransfer {
       );
       if (ok != true) return;
       await service.importLedger(ledger);
-      say('Imported ${ledger.interactions.length} interactions');
+      // Count what was stored rather than what the file claimed.
+      final parties = (await service.parties.list()).length;
+      final interactions = await service.interactions.count();
+      say('Imported $parties parties and $interactions interactions');
     } on FormatException catch (error) {
       say(error.message);
     } on StateError catch (error) {

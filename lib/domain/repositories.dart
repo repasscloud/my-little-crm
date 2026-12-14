@@ -1,3 +1,6 @@
+import 'package:uuid/uuid.dart';
+
+import 'ledger.dart';
 import 'models.dart';
 
 abstract interface class PartyRepository {
@@ -48,34 +51,72 @@ abstract interface class InteractionRepository {
   Future<void> delete(InteractionId id);
 }
 
+/// In-memory repositories for tests and previews. They follow the SQLite
+/// repositories' observable behaviour (shared contract suite in
+/// test/data/repository_contract_test.dart, #78).
 class MemoryPartyRepository implements PartyRepository {
   /// Link [interactions] so that [merge] and [delete] cascade like SQLite.
   MemoryPartyRepository([this._interactions]);
   final MemoryInteractionRepository? _interactions;
   final Map<PartyId, Party> _items = {};
+
+  /// Like SQLite: a Unicode-folded match, preferring the exact spelling and
+  /// then the smallest ID; otherwise a new party with a generated ID.
   @override
   Future<Party> findOrCreate(String name) async {
-    final found = _items.values.where((p) => p.name == name).firstOrNull;
-    return found ?? (_items[name] = Party(id: name, name: name));
+    final normalized = name.trim();
+    final matches =
+        _items.values
+            .where((p) => p.name.toLowerCase() == normalized.toLowerCase())
+            .toList()
+          ..sort((a, b) {
+            final exact = (b.name == normalized ? 1 : 0).compareTo(
+              a.name == normalized ? 1 : 0,
+            );
+            return exact != 0 ? exact : a.id.compareTo(b.id);
+          });
+    if (matches.isNotEmpty) return matches.first;
+    final party = Party(id: const Uuid().v4(), name: normalized);
+    return _items[party.id] = party;
   }
 
   @override
   Future<Party?> get(PartyId id) async => _items[id];
+
+  /// Ordered like SQLite's `name COLLATE NOCASE` (ASCII-only case folding).
   @override
   Future<List<Party>> list() async =>
-      _items.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+      _items.values.toList()
+        ..sort((a, b) => _asciiFold(a.name).compareTo(_asciiFold(b.name)));
 
+  static String _asciiFold(String value) => String.fromCharCodes(
+    value.codeUnits.map((c) => c >= 0x41 && c <= 0x5a ? c + 0x20 : c),
+  );
+
+  /// Rejects a used ID or a case-folded name clash, as SQLite's constraints do.
   @override
-  Future<Party> restore(Party party) async => _items[party.id] = party;
+  Future<Party> restore(Party party) async {
+    if (_items.containsKey(party.id)) {
+      throw StateError('A party with ID "${party.id}" already exists');
+    }
+    final clash = _items.values
+        .where((p) => p.name.toLowerCase() == party.name.toLowerCase())
+        .firstOrNull;
+    if (clash != null) throw PartyNameConflict(clash);
+    return _items[party.id] = party;
+  }
 
   @override
   Future<Party> rename(PartyId id, String name) async {
+    final trimmed = name.trim();
     final current = _items[id] ?? (throw StateError('Party no longer exists'));
     final clash = _items.values
-        .where((p) => p.id != id && p.name.toLowerCase() == name.toLowerCase())
+        .where(
+          (p) => p.id != id && p.name.toLowerCase() == trimmed.toLowerCase(),
+        )
         .firstOrNull;
     if (clash != null) throw PartyNameConflict(clash);
-    return _items[id] = Party(id: current.id, name: name);
+    return _items[id] = Party(id: current.id, name: trimmed);
   }
 
   @override
@@ -109,10 +150,50 @@ class MemoryInteractionRepository implements InteractionRepository {
     }
   }
 
+  /// Matches summary, party name, contact name and references like SQLite,
+  /// ranked by exact reference, then exact party/contact/summary, then newest
+  /// and ID.
   @override
-  Future<List<Interaction>> search(String query) async => _items.values
-      .where((i) => i.summary.toLowerCase().contains(query.toLowerCase()))
-      .toList();
+  Future<List<Interaction>> search(String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return [];
+    final words = _words(q);
+    final ranked = <(int, Interaction)>[];
+    for (final item in _items.values) {
+      final party = (await parties?.get(item.partyId))?.name.toLowerCase();
+      final summary = item.summary.toLowerCase();
+      final contact = item.contactName?.toLowerCase();
+      final references = item.referenceNumbers.map((r) => r.toLowerCase());
+      final summaryWords = _words(summary);
+      final matches =
+          summary.contains(q) ||
+          (party?.contains(q) ?? false) ||
+          (contact?.contains(q) ?? false) ||
+          references.any((r) => r.contains(q)) ||
+          (words.isNotEmpty &&
+              words.every((w) => summaryWords.any((s) => s.startsWith(w))));
+      if (!matches) continue;
+      final rank = references.contains(q)
+          ? 0
+          : party == q || contact == q || summary == q
+          ? 1
+          : 2;
+      ranked.add((rank, item));
+    }
+    ranked.sort((a, b) {
+      final byRank = a.$1.compareTo(b.$1);
+      if (byRank != 0) return byRank;
+      final byTime = b.$2.timestamp.compareTo(a.$2.timestamp);
+      return byTime != 0 ? byTime : a.$2.id.compareTo(b.$2.id);
+    });
+    return [for (final (_, item) in ranked) item];
+  }
+
+  static List<String> _words(String text) => [
+    for (final m in RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text))
+      m.group(0)!,
+  ];
+
   @override
   Future<List<Interaction>> forParty(PartyId partyId) async =>
       _items.values.where((item) => item.partyId == partyId).toList()
@@ -175,6 +256,9 @@ class MemoryInteractionRepository implements InteractionRepository {
     if (_items.isNotEmpty || (await store.list()).isNotEmpty) {
       throw StateError(ledgerNotEmptyMessage);
     }
+    // SQLite's constraints and the single transaction make a bad ledger keep
+    // nothing; check everything up front for the same all-or-nothing result.
+    validateLedger(parties: parties, interactions: interactions);
     for (final party in parties) {
       await store.restore(party);
     }
