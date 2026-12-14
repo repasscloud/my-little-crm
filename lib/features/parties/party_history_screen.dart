@@ -235,6 +235,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   }
 
   Future<void> _merge(Party target) async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
     _leaving = true;
     try {
       final record = await service.mergeParties(
@@ -251,6 +253,9 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   }
 
   Future<void> _delete() async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
+    final party = this.party;
     final int count;
     try {
       count = await service.partyInteractionCount(party.id);
