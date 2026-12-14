@@ -5,7 +5,9 @@
 #   frk release v1.2.0 android web      several targets
 #   frk release v1.2.0 --all --skip-unavailable
 #
-# See ~/Developer/flutter-release-kit/doc/RELEASING.md and docs/ANDROID-RELEASE.md.
+# frk runs analyze and tests, signs and writes dist/, commits and tags; it never pushes.
+# See https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
+# and docs/ANDROID-RELEASE.md.
 #
 # This script keeps only the CI path:
 #
@@ -28,7 +30,7 @@ for arg in "$@"; do
     --publish|--draft|--aab) print -u2 "error: $arg moved to frk: frk release vX.Y.Z android (see --help)"; exit 2 ;;
     --trigger) trigger=true ;;
     --yes|-y) yes=true ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) print -u2 "error: unknown option $arg (try --help)"; exit 2 ;;
   esac
 done
@@ -83,7 +85,7 @@ if $trigger; then
     die "push failed; the local 'release' commit was undone, nothing was published"
   fi
   print "\nPushed. GitHub Actions is now building and publishing $tag:"
-  print "  https://github.com/danijeljw-RPC/my-little-crm/actions/workflows/release.yml"
+  print "  https://github.com/repasscloud/my-little-crm/actions/workflows/release.yml"
   exit 0
 fi
 

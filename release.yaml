@@ -1,5 +1,7 @@
 # release.yaml – read by `frk` (flutter-release-kit). No secrets in here.
-# How to build, deploy and release: ~/Developer/flutter-release-kit/doc/RELEASING.md
+# How to build, deploy and release: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
+# frk releases locally and never pushes or uploads; CI (.github/workflows/release.yml)
+# is the separate "release" commit path. See docs/ANDROID-RELEASE.md section 2.
 app: my-little-crm
 branch: main
 changelog: required             # needs "## [X.Y.Z] - YYYY-MM-DD" in CHANGELOG.md

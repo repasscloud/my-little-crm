@@ -54,10 +54,23 @@ keytool -list -v -keystore ~/.android-keys/mylittlecrm-release.jks
 ## 2. Signing settings (outside the repo)
 
 Local releases use `frk` from
-[flutter-release-kit](../../flutter-release-kit/doc/RELEASING.md), the same
-tool and layout as every other app. The full step-by-step guide is
-`~/Developer/flutter-release-kit/doc/RELEASING.md`. Settings are in
-[`release.yaml`](../release.yaml).
+[flutter-release-kit](https://github.com/repasscloud/flutter-release-kit),
+the same tool and layout as every other app. The full step-by-step guide is
+its [RELEASING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md). Settings are in [`release.yaml`](../release.yaml).
+
+Who does what:
+
+- **frk (on your Mac):** runs `flutter analyze` and `flutter test` (the
+  `checks` in `release.yaml`), builds the signed APK and AAB with the key from
+  this folder, checks the signer against the pinned certificate, writes
+  `dist/vX.Y.Z/`, and makes the release commit and tag. It never pushes or
+  uploads anything.
+- **GitHub Actions:** `Flutter validation` checks formatting, analysis, unit
+  tests and the macOS, Linux and web builds on every pull request and push to
+  `main`. `release.yml` (section 4a) builds the signed APK, the macOS app and
+  the Windows app from repository secrets and publishes the GitHub release.
+  `Platform matrix` is a manual, unsigned build and test on every platform. CI
+  never builds the Play bundle.
 
 The signing values live in
 `~/.config/flutter-release/my-little-crm/android-signing.env`:
@@ -224,8 +237,8 @@ Google Play only accepts an Android App Bundle (`.aab`), not an APK.
 `frk release vX.Y.Z android` always builds both, signed with the same key. It
 refuses either if the signer differs from the pinned release key. Upload
 `dist/vX.Y.Z/my-little-crm-X.Y.Z+N.aab` in Play Console by hand; the
-click-by-click steps are in part 6 of
-`~/Developer/flutter-release-kit/doc/RELEASING.md`. The automated `release`
+click-by-click steps are in part 6 of flutter-release-kit's
+[RELEASING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md). The automated `release`
 workflow (section 4a) doesn't build the bundle.
 
 - **Version code:** Play rejects a bundle whose build number (after `+` in

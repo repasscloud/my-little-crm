@@ -1,0 +1,294 @@
+name: Platform matrix
+
+# Manual, unsigned build and runtime check of every native target (#73, #7).
+# It complements flutter-validation.yml, which runs the fast checks on every
+# pull request. Each job builds the app without signing and runs
+# integration_test/core_journey_test.dart on a disposable device: the desktop
+# itself, an Android emulator or an iOS simulator. The journey uses fictional
+# records in a temporary SQLite file.
+#
+# No secrets, signing, releases, store uploads or deployment: the jobs read no
+# secrets and only upload their unsigned build outputs as short-lived
+# artifacts.
+#
+# Run it by hand (manual runs need this file on the default branch):
+#   gh workflow run platform-matrix.yml --ref main
+#   gh workflow run platform-matrix.yml --ref main -f windows=false -f ios=false
+# or, before merging, add the `platform-matrix` label to a pull request. Every
+# target runs then, and again on each push while the label stays on.
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows (build + integration test)
+        type: boolean
+        default: true
+      macos:
+        description: macOS (unsigned debug build + integration test)
+        type: boolean
+        default: true
+      linux:
+        description: Linux (build + integration test under xvfb)
+        type: boolean
+        default: true
+      android:
+        description: Android (debug APK + integration test on an emulator)
+        type: boolean
+        default: true
+      ios:
+        description: iOS (simulator build + integration test on a simulator)
+        type: boolean
+        default: true
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-matrix-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with flutter-validation.yml and release.yml.
+  FLUTTER_VERSION: '3.47.9'
+  INTEGRATION_TEST: integration_test/core_journey_test.dart
+
+jobs:
+  # Decides which targets run: the workflow_dispatch inputs, or all of them
+  # for a pull request that carries the `platform-matrix` label. Adding any
+  # other label doesn't start a run.
+  select:
+    name: Select targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.pick.outputs.windows }}
+      macos: ${{ steps.pick.outputs.macos }}
+      linux: ${{ steps.pick.outputs.linux }}
+      android: ${{ steps.pick.outputs.android }}
+      ios: ${{ steps.pick.outputs.ios }}
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ADDED_LABEL: ${{ github.event.label.name }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'platform-matrix') }}
+          IN_WINDOWS: ${{ inputs.windows }}
+          IN_MACOS: ${{ inputs.macos }}
+          IN_LINUX: ${{ inputs.linux }}
+          IN_ANDROID: ${{ inputs.android }}
+          IN_IOS: ${{ inputs.ios }}
+        run: |
+          all=false
+          if [[ $EVENT == pull_request && $HAS_LABEL == true ]] &&
+             [[ $ACTION != labeled || $ADDED_LABEL == platform-matrix ]]; then
+            all=true
+          fi
+          for target in windows macos linux android ios; do
+            input_var="IN_${target^^}"
+            if [[ $EVENT == workflow_dispatch ]]; then
+              value=${!input_var}
+            else
+              value=$all
+            fi
+            echo "$target=$value" >> "$GITHUB_OUTPUT"
+            echo "$target: $value"
+          done
+
+  windows:
+    name: Windows
+    needs: select
+    if: needs.select.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - run: flutter --version
+      # Runtime: the journey on the Windows desktop (FFI SQLite).
+      - run: flutter test ${{ env.INTEGRATION_TEST }} -d windows
+      # Build: the unsigned release runner folder.
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-matrix-windows-unsigned
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 3
+
+  macos:
+    name: macOS
+    needs: select
+    if: needs.select.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get
+      - run: flutter --version && xcodebuild -version && sw_vers
+      # Runtime: the journey against the native SQLite shipped with macOS.
+      - run: flutter test ${{ env.INTEGRATION_TEST }} -d macos
+      # Build: the Debug configuration, signed ad hoc ("-"), no certificates.
+      - run: flutter build macos --debug
+      - name: Zip the app
+        # ditto keeps the bundle's symlinks, which upload-artifact would not.
+        run: |
+          app=$(find build/macos/Build/Products/Debug -maxdepth 1 -name '*.app' -print -quit)
+          [[ -n $app ]] || { echo "::error::no .app in build/macos/Build/Products/Debug"; exit 1; }
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/my-little-crm-macos-debug-unsigned.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-matrix-macos-debug-unsigned
+          path: ${{ runner.temp }}/my-little-crm-macos-debug-unsigned.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Linux
+    needs: select
+    if: needs.select.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install Linux desktop toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev libsqlite3-dev xvfb
+      - run: flutter config --enable-linux-desktop
+      - run: flutter pub get
+      - run: flutter --version
+      # Runtime: the journey on the Linux desktop (FFI/FTS5) under xvfb.
+      - run: xvfb-run -a flutter test ${{ env.INTEGRATION_TEST }} -d linux
+      # Build: the release bundle.
+      - run: flutter build linux --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-matrix-linux
+          path: build/linux/x64/release/bundle
+          if-no-files-found: error
+          retention-days: 3
+
+  android:
+    name: Android emulator (API ${{ matrix.api-level }})
+    needs: select
+    if: needs.select.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # Hardware acceleration for the x86_64 emulator.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: flutter pub get
+      - run: flutter --version
+      # Build: the debug APK, signed with the SDK's debug key as every local
+      # `flutter build` is (android/app/build.gradle.kts). No release key.
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.api-level == 34
+        with:
+          name: platform-matrix-android-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
+      # Runtime: the journey on a fresh, disposable emulator.
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: MLC-CI-API-${{ matrix.api-level }}
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: flutter test ${{ env.INTEGRATION_TEST }} -d emulator-5554
+
+  ios:
+    name: iOS simulator
+    needs: select
+    if: needs.select.outputs.ios == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter --version && xcodebuild -version && xcrun simctl list runtimes
+      # Build: a simulator app, no code signing.
+      - run: flutter build ios --simulator --debug --no-codesign
+      - name: Zip the app
+        run: |
+          ditto -c -k --keepParent build/ios/iphonesimulator/Runner.app \
+            "$RUNNER_TEMP/my-little-crm-ios-simulator.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-matrix-ios-simulator
+          path: ${{ runner.temp }}/my-little-crm-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 3
+      # Runtime: a disposable iPhone simulator on the newest installed iOS
+      # runtime, deleted at the end.
+      - name: Create and boot a simulator
+        id: sim
+        run: |
+          read -r runtime device < <(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          rs = [r for r in json.load(sys.stdin)["runtimes"]
+                if r["isAvailable"] and r["platform"] == "iOS"]
+          rs.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
+          phones = [t for t in rs[-1]["supportedDeviceTypes"]
+                    if t["productFamily"] == "iPhone"]
+          print(rs[-1]["identifier"], phones[0]["identifier"])')
+          echo "Runtime $runtime, device type $device"
+          udid=$(xcrun simctl create MLC-CI-iPhone "$device" "$runtime")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - run: flutter test ${{ env.INTEGRATION_TEST }} -d ${{ steps.sim.outputs.udid }}
+      - name: Delete the simulator
+        if: always() && steps.sim.outputs.udid != ''
+        run: xcrun simctl delete ${{ steps.sim.outputs.udid }}
