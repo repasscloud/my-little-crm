@@ -26,6 +26,15 @@ const maxPendingReminders = 64;
 /// for ever).
 const overdueReminderGrace = Duration(hours: 24);
 
+/// How soon a late reminder fires: one this process held back for lack of
+/// room until its time had passed (see [ReminderWindow.held]).
+const lateReminderDelay = Duration(seconds: 5);
+
+/// While undelivered overdue entries keep the window from holding every
+/// reminder it should, the reconciler checks again at least this often, so
+/// slots the platform frees by delivering are reused promptly.
+const constrainedRetryInterval = Duration(minutes: 5);
+
 const _maxTitle = 60;
 const _maxBody = 120;
 
@@ -60,6 +69,7 @@ class ReminderWindow {
     required this.truncated,
     required this.next,
     this.overdue = const {},
+    this.held = const {},
   });
 
   /// The soonest [maxScheduledReminders] reminders, keyed by notification id.
@@ -68,8 +78,9 @@ class ReminderWindow {
   /// Whether more reminders are due than the window holds.
   final bool truncated;
 
-  /// The earliest fire instant in the window, or null when it is empty. Once
-  /// it passes, a reconcile drops that reminder and lets the next one in.
+  /// The earliest due reminder's fire instant (late reminders aside), or
+  /// null when none is ahead. Once it passes, a reconcile lets the next one
+  /// into a full window.
   final DateTime? next;
 
   /// Open follow-ups whose reminder time has passed within
@@ -77,6 +88,12 @@ class ReminderWindow {
   /// (`id|when|`) a still-pending notification for it would carry. Such an
   /// entry may not have been delivered yet, so it is kept.
   final Map<String, String> overdue;
+
+  /// Payload prefixes (`id|when|`) of the reminders left out of the window
+  /// for lack of room. They were never scheduled, so if one is still left out
+  /// when its time passes, it is late: pass it back as `late` and it fires
+  /// [lateReminderDelay] after the next reconcile that has room for it.
+  final Set<String> held;
 }
 
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
@@ -99,7 +116,9 @@ Map<int, ScheduledReminder> buildReminders({
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
 /// whose reminder time is still ahead, keeping only the soonest
 /// [limit] (at most [maxScheduledReminders]). Ids in [reserved] (held by
-/// overdue entries that are kept) are not assigned.
+/// overdue entries that are kept) are not assigned. Overdue follow-ups whose
+/// payload prefix is in [late] (held back earlier and never scheduled) are
+/// candidates too, firing [lateReminderDelay] after [now]; they sort first.
 ///
 /// Timed follow-ups fire at their due instant. All-day ones fire at
 /// [allDayReminderHour] local time on the due day, scheduled as a wall-clock
@@ -115,8 +134,11 @@ ReminderWindow buildReminderWindow({
   int Function(String interactionId) idFor = reminderIdFor,
   int limit = maxScheduledReminders,
   Set<int> reserved = const {},
+  Set<String> late = const {},
 }) {
   final overdue = <String, String>{};
+  final prefixes = <String, String>{};
+  final lateIds = <String>{};
   final candidates = <ScheduledReminder>[];
   final instants = <String, DateTime>{};
   for (final item in openFollowUps) {
@@ -137,25 +159,34 @@ ReminderWindow buildReminderWindow({
           'day:${fireAt.year}-${fireAt.month}-${fireAt.day}'
           'T$allDayReminderHour:00@$timeZone';
     }
+    final prefix = '${item.id}|$when|';
+    var isLate = false;
     if (!instant.isAfter(now)) {
-      if (instant.isAfter(now.subtract(overdueReminderGrace))) {
-        overdue[item.id] = '${item.id}|$when|';
+      if (!instant.isAfter(now.subtract(overdueReminderGrace))) continue;
+      if (!late.contains(prefix)) {
+        overdue[item.id] = prefix;
+        continue;
       }
-      continue;
+      isLate = true;
     }
     final title = _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle);
     final body = _truncate(item.summary, _maxBody);
     final text = _fnv1a('$title\n$body').toRadixString(36);
-    instants[item.id] = instant;
+    // A late reminder keeps its original payload, so once scheduled it is
+    // recognised as an overdue entry and kept until delivered.
+    final at = isLate ? now.toUtc().add(lateReminderDelay) : fireAt;
+    if (isLate) lateIds.add(item.id);
+    prefixes[item.id] = prefix;
+    instants[item.id] = isLate ? at : instant;
     candidates.add(
       ScheduledReminder(
         id: 0,
         interactionId: item.id,
         title: title,
         body: body,
-        fireAt: fireAt,
-        wallClock: !followUp.hasTime,
-        payload: '${item.id}|$when|$text',
+        fireAt: at,
+        wallClock: !isLate && !followUp.hasTime,
+        payload: '$prefix$text',
       ),
     );
   }
@@ -165,10 +196,12 @@ ReminderWindow buildReminderWindow({
     );
     return byTime != 0 ? byTime : a.interactionId.compareTo(b.interactionId);
   });
-  final next = candidates.isEmpty
-      ? null
-      : instants[candidates.first.interactionId];
+  final ahead = candidates.where((r) => !lateIds.contains(r.interactionId));
+  final next = ahead.isEmpty ? null : instants[ahead.first.interactionId];
   final truncated = candidates.length > limit;
+  final held = {
+    for (final r in candidates.skip(limit)) prefixes[r.interactionId]!,
+  };
   final kept = candidates.take(limit).toList()
     ..sort((a, b) => a.interactionId.compareTo(b.interactionId));
   final result = <int, ScheduledReminder>{};
@@ -192,6 +225,7 @@ ReminderWindow buildReminderWindow({
     truncated: truncated,
     next: next,
     overdue: overdue,
+    held: held,
   );
 }
 
@@ -228,6 +262,10 @@ class ReminderReconciler extends ChangeNotifier {
   var _rerunMayRequest = false;
   var _rerunRefreshZone = false;
   Timer? _advance;
+
+  /// Prefixes of reminders the last reconcile left out for lack of room
+  /// (never scheduled by this process); see [ReminderWindow.held].
+  Set<String> _held = const {};
 
   /// Whether reminders are working: the scheduler initialised and the
   /// platform supports them.
@@ -346,14 +384,22 @@ class ReminderReconciler extends ChangeNotifier {
     // have been delivered yet (Android is inexact): keep them, and shrink
     // the window so the total stays within the platform's limit.
     final overdueKept = <int>{};
+    final keptPrefixes = <String>{};
     for (final p in pending) {
       final payload = p.payload;
       final prefix = window.overdue[reminderPayloadInteraction(payload)];
       if (payload != null && prefix != null && payload.startsWith(prefix)) {
         overdueKept.add(p.id);
+        keptPrefixes.add(prefix);
       }
     }
-    if (overdueKept.isNotEmpty) {
+    // Reminders held back for lack of room until their time passed were
+    // never scheduled, so they cannot have been delivered: fire them now.
+    final late = {
+      for (final prefix in window.overdue.values)
+        if (_held.contains(prefix) && !keptPrefixes.contains(prefix)) prefix,
+    };
+    if (overdueKept.isNotEmpty || late.isNotEmpty) {
       window = buildReminderWindow(
         openFollowUps: items,
         partyNames: partyNames,
@@ -364,6 +410,7 @@ class ReminderReconciler extends ChangeNotifier {
           maxScheduledReminders,
         ),
         reserved: overdueKept,
+        late: late,
       );
     }
     final desired = window.reminders;
@@ -382,13 +429,19 @@ class ReminderReconciler extends ChangeNotifier {
       permission = await scheduler.requestPermission();
     }
     if (_disposed) return;
-    _armAdvance(window, now, permission == ReminderPermission.granted);
+    final granted = permission == ReminderPermission.granted;
+    _held = granted ? window.held : const {};
+    _armAdvance(
+      window,
+      now,
+      granted: granted,
+      constrained: overdueKept.isNotEmpty || late.isNotEmpty,
+    );
     final changed = permission != _permission || desired.length != _wanted;
     _permission = permission;
     _wanted = desired.length;
     if (changed) notifyListeners();
 
-    final granted = permission == ReminderPermission.granted;
     final pendingPayloads = <int, String?>{};
     for (final p in pending) {
       if (granted && overdueKept.contains(p.id)) continue;
@@ -407,13 +460,26 @@ class ReminderReconciler extends ChangeNotifier {
   }
 
   /// Re-arms the timer that moves a truncated window forward: it reconciles
-  /// one second after the window's earliest reminder fires.
-  void _armAdvance(ReminderWindow window, DateTime now, bool granted) {
+  /// one second after the earliest due reminder fires. When undelivered
+  /// overdue or late entries are taking room ([constrained]), it reconciles
+  /// within [constrainedRetryInterval] instead, if that is sooner, so slots
+  /// freed by delivery are reused before held reminders fall due.
+  void _armAdvance(
+    ReminderWindow window,
+    DateTime now, {
+    required bool granted,
+    required bool constrained,
+  }) {
     _advance?.cancel();
     _advance = null;
+    if (!granted || !window.truncated) return;
     final next = window.next;
-    if (!granted || !window.truncated || next == null) return;
-    var delay = next.difference(now) + const Duration(seconds: 1);
+    Duration? delay;
+    if (next != null) delay = next.difference(now) + const Duration(seconds: 1);
+    if (constrained && (delay == null || delay > constrainedRetryInterval)) {
+      delay = constrainedRetryInterval;
+    }
+    if (delay == null) return;
     if (delay.isNegative) delay = Duration.zero;
     _advance = Timer(delay, () {
       _advance = null;

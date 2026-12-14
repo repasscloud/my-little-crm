@@ -235,6 +235,15 @@ reschedules changed ones and cancels completed, deleted or rescheduled ones.
   moved to another time, or it is more than 24 hours overdue
   (`overdueReminderGrace`). The 24-hour limit stops an entry that will never
   fire from holding a slot for ever.
+- While undelivered overdue entries take room, the window can shrink to
+  nothing. The reconciler then checks again within 5 minutes
+  (`constrainedRetryInterval`) instead of waiting for the next due time, so
+  freed slots are reused promptly. A reminder that this run held back for
+  lack of room until its time passed was never scheduled, so it cannot have
+  been delivered. It fires 5 seconds after the next reconcile that has room
+  (`lateReminderDelay`), within the 24 hours. Only held-back reminders are
+  tracked, in memory, so nothing fires twice. The trade-off: one held back by
+  a run that has since been closed is not fired late.
 
 - Notification ids are a 31-bit FNV-1a hash of the interaction UUID.
 - If two UUIDs hash to the same id, the next free id is taken, visiting

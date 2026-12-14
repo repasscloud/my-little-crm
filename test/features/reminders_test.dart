@@ -548,6 +548,120 @@ void main() {
       });
     });
 
+    group('capacity held by undelivered overdue entries', () {
+      late FakeReminderScheduler scheduler;
+      late CrmService service;
+      late ReminderReconciler reminders;
+      late Interaction a;
+      late Interaction b;
+
+      // 64 overdue reminders still pending (Android has not delivered them),
+      // one overdue follow-up with nothing pending (delivered earlier), and
+      // two ahead: A at 12:30 and B at 13:00.
+      void setUpFull(FakeAsync async) {
+        service = CrmService.inMemory(clock: clock);
+        scheduler = FakeReminderScheduler(granted: true);
+        reminders = ReminderReconciler(service: service, scheduler: scheduler);
+        for (var i = 0; i < maxPendingReminders; i++) {
+          final due = DateTime(2026, 11, 15, 10).add(Duration(minutes: i));
+          _add(service, 'o$i', due, hasTime: true).then((item) {
+            scheduler.stale[1000 + i] =
+                '${item.id}|at:${due.toUtc().toIso8601String()}|x';
+          });
+          async.flushMicrotasks();
+        }
+        _add(
+          service,
+          'Delivered',
+          DateTime(2026, 11, 15, 11, 30),
+          hasTime: true,
+        );
+        _add(
+          service,
+          'A',
+          DateTime(2026, 11, 15, 12, 30),
+          hasTime: true,
+        ).then((item) => a = item);
+        _add(
+          service,
+          'B',
+          DateTime(2026, 11, 15, 13),
+          hasTime: true,
+        ).then((item) => b = item);
+        async.flushMicrotasks();
+        reminders.start();
+        async.flushMicrotasks();
+      }
+
+      void tick(FakeAsync async, Duration total) {
+        for (
+          var t = Duration.zero;
+          t < total;
+          t += const Duration(minutes: 1)
+        ) {
+          clock.advance(const Duration(minutes: 1));
+          async.elapse(const Duration(minutes: 1));
+        }
+      }
+
+      test('no room: nothing is cancelled and a bounded retry is armed', () {
+        fakeAsync((async) {
+          setUpFull(async);
+          expect(scheduler.cancelled, isEmpty);
+          expect(scheduler.stale, hasLength(maxPendingReminders));
+          expect(scheduler.scheduled, isEmpty, reason: 'no free slot');
+          expect(async.pendingTimers, hasLength(1));
+          expect(async.pendingTimers.single.duration, constrainedRetryInterval);
+          reminders.dispose();
+        });
+      });
+
+      test('slots freed before the next due time are reused in time', () {
+        fakeAsync((async) {
+          setUpFull(async);
+          tick(async, const Duration(minutes: 2));
+          scheduler.stale.clear(); // Android delivers them all.
+          tick(async, const Duration(minutes: 3)); // the 5-minute retry
+          expect(scheduler.forInteraction(a.id)!.fireAt, a.followUp!.dueAt);
+          expect(scheduler.forInteraction(b.id), isNotNull);
+          // The overdue follow-up with nothing pending (delivered before
+          // this run) is not fired again.
+          expect(scheduler.scheduled, hasLength(2));
+          expect(async.pendingTimers, isEmpty);
+          reminders.dispose();
+        });
+      });
+
+      test('a reminder held back past its time fires late, once', () {
+        fakeAsync((async) {
+          setUpFull(async);
+          tick(async, const Duration(minutes: 35)); // A's 12:30 passes
+          expect(scheduler.forInteraction(a.id), isNull);
+          scheduler.stale.clear(); // delivered at last
+          tick(async, const Duration(minutes: 5));
+          final late = scheduler.forInteraction(a.id)!;
+          expect(late.wallClock, isFalse);
+          expect(late.fireAt.isAfter(a.followUp!.dueAt), isTrue);
+          expect(
+            late.fireAt.difference(clock.now()),
+            lessThanOrEqualTo(lateReminderDelay),
+          );
+          expect(scheduler.forInteraction(b.id), isNotNull);
+          expect(scheduler.scheduled, hasLength(2));
+
+          // Delivered: not scheduled again.
+          clock.advance(const Duration(seconds: 10));
+          scheduler.deliverDue(clock.now());
+          final calls = scheduler.scheduleCalls;
+          reminders.reconcile();
+          async.flushMicrotasks();
+          expect(scheduler.forInteraction(a.id), isNull);
+          expect(scheduler.scheduleCalls, calls);
+          reminders.dispose();
+        });
+      });
+    });
+
     test(
       'the advance timer is re-armed on change and cancelled on dispose',
       () {
