@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:iphone_duo/iphone_duo.dart';
 
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/ledger_transfer.dart';
@@ -227,12 +228,7 @@ class _AppShellState extends State<AppShell> {
     list: list,
     detail:
         detail ??
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(placeholder, textAlign: TextAlign.center),
-          ),
-        ),
+        EmptyView(icon: Icons.view_agenda_outlined, title: placeholder),
   );
 
   Widget _content() {

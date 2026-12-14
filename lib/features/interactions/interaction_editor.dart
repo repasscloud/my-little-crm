@@ -433,6 +433,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
               ),
               DropdownButtonFormField<CommunicationMethod>(
                 initialValue: method,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Method'),
                 items: [
                   for (final value in CommunicationMethod.values)
@@ -443,7 +444,12 @@ class _InteractionEditorState extends State<InteractionEditor> {
                         children: [
                           Icon(value.icon, size: 20),
                           const SizedBox(width: 12),
-                          Text(value.label),
+                          Flexible(
+                            child: Text(
+                              value.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     ),

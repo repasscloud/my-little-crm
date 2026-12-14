@@ -87,7 +87,8 @@ class _PartyListScreenState extends State<PartyListScreen> {
   );
 
   Widget _list(BuildContext context, List<Party> parties) => ListView(
-    padding: const EdgeInsets.all(AppSpace.s),
+    // Room under the last row for the floating Add button.
+    padding: const EdgeInsets.fromLTRB(AppSpace.s, AppSpace.s, AppSpace.s, 96),
     children: [
       for (final party in parties)
         RevealSelected(

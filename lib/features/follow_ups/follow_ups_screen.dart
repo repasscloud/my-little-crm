@@ -102,6 +102,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
               ),
     };
     return ListView(
+      // Room under the last row for the floating Add button.
+      padding: const EdgeInsets.only(bottom: 96),
       children: [
         for (final MapEntry(key: urgency, value: items) in groups.entries)
           if (items.isNotEmpty) ...[
@@ -150,9 +152,11 @@ class _SectionHeader extends StatelessWidget {
           children: [
             Icon(urgency.icon, size: 20, color: color),
             const SizedBox(width: 8),
-            Text(
-              '${urgency.label} ($count)',
-              style: theme.textTheme.titleSmall?.copyWith(color: color),
+            Flexible(
+              child: Text(
+                '${urgency.label} ($count)',
+                style: theme.textTheme.titleSmall?.copyWith(color: color),
+              ),
             ),
           ],
         ),
@@ -189,20 +193,21 @@ class _FollowUpTile extends StatelessWidget {
               semanticLabel: 'Overdue',
             )
           : null,
-      title: Text(partyName),
+      title: Text(partyName, style: theme.textTheme.titleMedium),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.summary),
+          Text(
+            item.summary,
+            style: TextStyle(color: theme.colorScheme.onSurface),
+          ),
           Text(
             // The word "Overdue" carries the state, not just the colour.
             overdue ? 'Overdue · was due $due' : 'Due $due',
-            style: overdue
-                ? TextStyle(
-                    color: theme.colorScheme.error,
-                    fontWeight: FontWeight.w600,
-                  )
-                : null,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: overdue ? theme.colorScheme.error : null,
+              fontWeight: overdue ? FontWeight.w600 : null,
+            ),
           ),
         ],
       ),

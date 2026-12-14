@@ -58,7 +58,6 @@ abstract final class AppTheme {
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
         scrolledUnderElevation: 2,
-        titleTextStyle: text.titleLarge?.copyWith(color: scheme.onSurface),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -81,7 +80,6 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         border: const OutlineInputBorder(),
         focusedBorder: OutlineInputBorder(borderSide: focusRing),
-        errorStyle: TextStyle(color: scheme.error),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
@@ -90,9 +88,6 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: scheme.inverseSurface,
-        contentTextStyle: text.bodyMedium?.copyWith(
-          color: scheme.onInverseSurface,
-        ),
         actionTextColor: scheme.inversePrimary,
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -124,7 +119,9 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
           side: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.focused)
+            (states) => states.contains(WidgetState.disabled)
+                ? BorderSide(color: scheme.onSurface.withValues(alpha: 0.12))
+                : states.contains(WidgetState.focused)
                 ? focusRing
                 : BorderSide(color: scheme.outline),
           ),

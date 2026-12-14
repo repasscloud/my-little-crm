@@ -102,6 +102,8 @@ class _SearchScreenState extends State<SearchScreen> {
                     'spelling or try fewer words.',
               )
             : ListView(
+                // Room under the last row for the floating Add button.
+                padding: const EdgeInsets.only(bottom: 96),
                 children: [
                   for (final item in _results)
                     _Result(

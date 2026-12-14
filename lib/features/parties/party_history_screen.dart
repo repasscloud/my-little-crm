@@ -506,6 +506,8 @@ class _MergeTargetDialogState extends State<_MergeTargetDialog> {
         .where((p) => p.name.toLowerCase().contains(_filter.toLowerCase()))
         .toList();
     return AlertDialog(
+      // Scrolls as a whole when a small window or large text leaves no room.
+      scrollable: true,
       title: Text('Merge "${widget.source.name}" into…'),
       // Sized from the window, so it fits a small or zoomed screen (#84).
       content: SizedBox(
