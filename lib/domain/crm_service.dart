@@ -103,11 +103,13 @@ class CrmService {
     );
     // A move resolves the target party in the same transaction (#74).
     final saved = target == null
-        ? await interactions.save(updated(original.partyId))
+        // Both refuse if the record was deleted since it was read (#103).
+        ? await interactions.update(updated(original.partyId))
         : await interactions.saveWithParty(
             target,
             partyCreatedAt: clock.now(),
             (party) => updated(party.id),
+            mustExist: true,
           );
     _changed();
     return saved;
@@ -140,19 +142,40 @@ class CrmService {
     return party;
   }
 
-  Future<void> mergeParties({
+  /// Returns what changed, so the merge can be undone with [undoMerge].
+  Future<MergeRecord> mergeParties({
     required PartyId source,
     required PartyId target,
   }) async {
     if (source == target) {
       throw ArgumentError('Cannot merge a party into itself');
     }
-    await parties.merge(source: source, target: target);
+    final record = await parties.merge(source: source, target: target);
+    _changed();
+    return record;
+  }
+
+  /// Recreates the merged-away party and moves exactly its interactions back
+  /// (#81). Throws a [StateError] whose message can be shown if something
+  /// changed in between; then nothing is changed.
+  Future<void> undoMerge(MergeRecord record) async {
+    await parties.unmerge(record);
     _changed();
   }
 
-  Future<void> deleteParty(PartyId id) async {
-    await parties.delete(id);
+  /// Returns everything removed, so the delete can be undone with
+  /// [undoDeleteParty] (#81).
+  Future<PartyArchive?> deleteParty(PartyId id) async {
+    final archive = await parties.delete(id);
+    _changed();
+    return archive;
+  }
+
+  /// Puts back a deleted party and its interactions with their original IDs.
+  /// Throws a [StateError] whose message can be shown if a conflicting party
+  /// or record exists now; then nothing is changed.
+  Future<void> undoDeleteParty(PartyArchive archive) async {
+    await parties.restoreArchive(archive);
     _changed();
   }
 

@@ -56,10 +56,15 @@ class LocalInteractionRepository implements InteractionRepository {
   );
 
   @override
+  Future<Interaction> update(Interaction value) =>
+      _database.updateInteraction(value);
+
+  @override
   Future<Interaction> saveWithParty(
     String partyName,
     Interaction Function(Party party) build, {
     required DateTime partyCreatedAt,
+    bool mustExist = false,
   }) => _database.saveWithParty(
     Party(
       id: const Uuid().v4(),
@@ -67,6 +72,7 @@ class LocalInteractionRepository implements InteractionRepository {
       createdAt: partyCreatedAt,
     ),
     build,
+    mustExist: mustExist,
   );
 
   @override
