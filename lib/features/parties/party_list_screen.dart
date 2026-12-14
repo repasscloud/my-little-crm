@@ -69,29 +69,39 @@ class _PartyListScreenState extends State<PartyListScreen> {
       if (snapshot.data!.isEmpty) {
         return const Center(child: Text('No parties yet'));
       }
-      return ListView(
-        children: [
-          for (final party in snapshot.data!)
-            ListTile(
-              title: Text(party.name),
-              selected: party.id == widget.selectedId,
-              trailing: widget.showChevron ?? widget.onSelect == null
-                  ? const Icon(Icons.chevron_right)
-                  : null,
-              onTap: () {
-                if (widget.onSelect != null) {
-                  widget.onSelect!(party);
-                  return;
-                }
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        PartyHistoryScreen(service: service, party: party),
-                  ),
-                );
-              },
-            ),
-        ],
+      final parties = snapshot.data!;
+      // Built lazily with stable keys (#87).
+      return ListView.builder(
+        itemCount: parties.length,
+        findChildIndexCallback: (key) {
+          final index = parties.indexWhere(
+            (p) => p.id == (key as ValueKey<PartyId>).value,
+          );
+          return index < 0 ? null : index;
+        },
+        itemBuilder: (context, index) {
+          final party = parties[index];
+          return ListTile(
+            key: ValueKey(party.id),
+            title: Text(party.name),
+            selected: party.id == widget.selectedId,
+            trailing: widget.showChevron ?? widget.onSelect == null
+                ? const Icon(Icons.chevron_right)
+                : null,
+            onTap: () {
+              if (widget.onSelect != null) {
+                widget.onSelect!(party);
+                return;
+              }
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      PartyHistoryScreen(service: service, party: party),
+                ),
+              );
+            },
+          );
+        },
       );
     },
   );

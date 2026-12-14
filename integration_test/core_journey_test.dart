@@ -70,6 +70,31 @@ void main() {
       (await service.searchInteractions('éNERGIE')).single.id,
       accented.id,
     );
+
+    // Keyset pages through FTS4 matches that tie on rank and time (#69).
+    final tie = DateTime.utc(2026, 11, 12);
+    await db.saveInteractions([
+      for (final id in ['tie-3', 'tie-1', 'tie-4', 'tie-0', 'tie-2'])
+        Interaction(
+          id: id,
+          partyId: record.partyId,
+          summary: 'Quarterly review $id',
+          timestamp: tie,
+          createdAt: tie,
+        ),
+    ]);
+    final paged = <String>[];
+    SearchCursor? after;
+    do {
+      final page = await service.searchPage(
+        'quart rev',
+        limit: 2,
+        after: after,
+      );
+      paged.addAll(page.map((e) => e.interaction.id));
+      after = page.length < 2 ? null : SearchCursor.after(page.last);
+    } while (after != null);
+    expect(paged, ['tie-0', 'tie-1', 'tie-2', 'tie-3', 'tie-4']);
   }, skip: Platform.isWindows || Platform.isLinux);
 
   testWidgets(

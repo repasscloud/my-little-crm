@@ -26,7 +26,16 @@ abstract interface class InteractionRepository {
   /// Saves every item atomically where the store supports transactions.
   Future<void> saveAll(List<Interaction> values);
   Future<Interaction?> get(InteractionId id);
-  Future<List<Interaction>> search(String query);
+
+  /// Matches joined with their party, best first: exact reference, then exact
+  /// party, contact or summary, then any other match; newest first and by ID
+  /// within a rank. Pages continue strictly after [after]; a null [limit]
+  /// returns every match.
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  });
   Future<List<Interaction>> forParty(PartyId partyId);
   Future<List<Interaction>> openFollowUps();
 
@@ -109,10 +118,43 @@ class MemoryInteractionRepository implements InteractionRepository {
     }
   }
 
+  /// Matches summaries only (SQLite also matches party, contact and
+  /// references), but ranks and pages like SQLite.
   @override
-  Future<List<Interaction>> search(String query) async => _items.values
-      .where((i) => i.summary.toLowerCase().contains(query.toLowerCase()))
-      .toList();
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) async {
+    final folded = query.trim().toLowerCase();
+    if (folded.isEmpty) return [];
+    final matches = <SearchEntry>[];
+    for (final item in _items.values) {
+      if (!item.summary.toLowerCase().contains(folded)) continue;
+      final party =
+          await parties?.get(item.partyId) ??
+          Party(id: item.partyId, name: item.partyId);
+      matches.add(
+        SearchEntry(
+          party: party,
+          interaction: item,
+          rank: item.referenceNumbers.any((r) => r.toLowerCase() == folded)
+              ? 0
+              : party.name.toLowerCase() == folded ||
+                    item.contactName?.toLowerCase() == folded ||
+                    item.summary.toLowerCase() == folded
+              ? 1
+              : 2,
+        ),
+      );
+    }
+    matches.sort((a, b) => _searchOrder(SearchCursor.after(a), b));
+    final page = after == null
+        ? matches
+        : matches.where((e) => _searchOrder(after, e) < 0);
+    return (limit == null ? page : page.take(limit)).toList();
+  }
+
   @override
   Future<List<Interaction>> forParty(PartyId partyId) async =>
       _items.values.where((item) => item.partyId == partyId).toList()
@@ -147,6 +189,14 @@ class MemoryInteractionRepository implements InteractionRepository {
           interaction: item,
         ),
     ];
+  }
+
+  /// Negative when [b] comes after the position [a].
+  static int _searchOrder(SearchCursor a, SearchEntry b) {
+    final byRank = a.rank.compareTo(b.rank);
+    if (byRank != 0) return byRank;
+    final byTime = b.interaction.timestamp.compareTo(a.timestamp);
+    return byTime != 0 ? byTime : a.id.compareTo(b.interaction.id);
   }
 
   static int _newestFirst(Interaction a, Interaction b) {

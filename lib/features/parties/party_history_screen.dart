@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
@@ -322,40 +323,183 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           if (snapshot.data!.isEmpty) {
             return const Center(child: Text('No interactions with this party'));
           }
-          return ListView(
-            children: [
-              for (final item in snapshot.data!)
-                ListTile(
-                  selected: item.id == widget.highlight,
-                  onTap: () => editInteraction(
-                    context,
-                    service,
-                    existing: item,
-                    partyName: party.name,
-                  ),
-                  title: Text(item.summary),
-                  subtitle: Text(
-                    [
-                      '${format.dateTime(item.timestamp)} · ${item.method.name}',
-                      if (item.contactName != null) item.contactName!,
-                      ...item.referenceNumbers,
-                      if (item.commitment != null) item.commitment!,
-                      if (item.followUp != null)
-                        'Follow-up '
-                            '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                            ': ${item.followUp!.status.name}',
-                    ].join('\n'),
-                  ),
-                  trailing: item.followUp?.status == FollowUpStatus.completed
-                      ? const Icon(Icons.check_circle)
-                      : const Icon(Icons.edit_outlined),
-                ),
-            ],
+          return _HistoryList(
+            items: snapshot.data!,
+            highlight: widget.highlight,
+            itemBuilder: (context, item) => ListTile(
+              selected: item.id == widget.highlight,
+              onTap: () => editInteraction(
+                context,
+                service,
+                existing: item,
+                partyName: party.name,
+              ),
+              title: Text(item.summary),
+              subtitle: Text(
+                [
+                  '${format.dateTime(item.timestamp)} · ${item.method.name}',
+                  if (item.contactName != null) item.contactName!,
+                  ...item.referenceNumbers,
+                  if (item.commitment != null) item.commitment!,
+                  if (item.followUp != null)
+                    'Follow-up '
+                        '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
+                        ': ${item.followUp!.status.name}',
+                ].join('\n'),
+              ),
+              trailing: item.followUp?.status == FollowUpStatus.completed
+                  ? const Icon(Icons.check_circle)
+                  : const Icon(Icons.edit_outlined),
+            ),
           );
         },
       ),
     );
   }
+}
+
+/// The history rows, built lazily (#87).
+///
+/// Rows vary in height, so a lazy list cannot jump to a far row without laying
+/// out every row before it. Instead the highlighted row's index splits the
+/// list in two around a centre sliver: the rows from the highlight on grow
+/// down from a point near the top of the viewport, and the earlier rows grow
+/// up above it. Only the rows on screen are ever built.
+class _HistoryList extends StatefulWidget {
+  const _HistoryList({
+    required this.items,
+    required this.highlight,
+    required this.itemBuilder,
+  });
+  final List<Interaction> items;
+  final InteractionId? highlight;
+  final Widget Function(BuildContext context, Interaction item) itemBuilder;
+  @override
+  State<_HistoryList> createState() => _HistoryListState();
+}
+
+class _HistoryListState extends State<_HistoryList> {
+  /// Where the highlighted row sits, as a fraction of the viewport height.
+  static const _anchor = 0.3;
+
+  /// No history row is shorter than this, which bounds how many rows can
+  /// lie above the anchor.
+  static const _minRowHeight = 56.0;
+
+  final _controller = ScrollController();
+  var _center = GlobalKey();
+  final _highlighted = GlobalKey();
+  late Map<InteractionId, int> _indexOf = _index(widget.items);
+
+  static Map<InteractionId, int> _index(List<Interaction> items) => {
+    for (var i = 0; i < items.length; i++) items[i].id: i,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _settle(reset: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HistoryList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.items, widget.items)) {
+      _indexOf = _index(widget.items);
+    }
+    if (oldWidget.highlight != widget.highlight) {
+      _center = GlobalKey();
+      _settle(reset: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// After the next layout: start from the (new) highlight if [reset], then
+  /// close any gap below the last row and bring a top-of-list highlight fully
+  /// into view.
+  void _settle({required bool reset}) {
+    if (widget.highlight == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final position = _controller.position;
+      if (reset && position.pixels != 0) {
+        position.jumpTo(0);
+        _settle(reset: false);
+        return;
+      }
+      final center =
+          _center.currentContext?.findRenderObject() as RenderSliver?;
+      final after = center?.geometry?.scrollExtent;
+      final below = position.viewportDimension * (1 - _anchor);
+      if (after != null && after < below) position.jumpTo(after - below);
+      final row = _highlighted.currentContext;
+      if (row != null) {
+        final box = row.findRenderObject()! as RenderBox;
+        final viewport = RenderAbstractViewport.of(box);
+        final top = viewport.getOffsetToReveal(box, 0).offset;
+        final bottom = viewport.getOffsetToReveal(box, 1).offset;
+        if (position.pixels > top || position.pixels < bottom) {
+          Scrollable.ensureVisible(row, alignment: _anchor);
+        }
+      }
+    });
+  }
+
+  Widget _row(BuildContext context, int index) {
+    final item = widget.items[index];
+    return KeyedSubtree(
+      key: ValueKey(item.id),
+      child: KeyedSubtree(
+        key: item.id == widget.highlight ? _highlighted : null,
+        child: widget.itemBuilder(context, item),
+      ),
+    );
+  }
+
+  int? _findChild(Key key, {required int start, required bool up}) {
+    final index = _indexOf[(key as ValueKey<InteractionId>).value];
+    if (index == null) return null;
+    final offset = up ? start - 1 - index : index - start;
+    return offset < 0 ? null : offset;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // Near the top, the plain list already shows the highlight; splitting
+      // there would leave a gap above the first row.
+      final split = _indexOf[widget.highlight] ?? 0;
+      final centred =
+          split * _minRowHeight > constraints.maxHeight * _anchor &&
+          widget.items.length * _minRowHeight > constraints.maxHeight;
+      final start = centred ? split : 0;
+      return CustomScrollView(
+        controller: _controller,
+        center: _center,
+        anchor: centred ? _anchor : 0,
+        slivers: [
+          SliverList.builder(
+            itemCount: start,
+            findChildIndexCallback: (key) =>
+                _findChild(key, start: start, up: true),
+            itemBuilder: (context, i) => _row(context, start - 1 - i),
+          ),
+          SliverList.builder(
+            key: _center,
+            itemCount: widget.items.length - start,
+            findChildIndexCallback: (key) =>
+                _findChild(key, start: start, up: false),
+            itemBuilder: (context, i) => _row(context, start + i),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _RenameDialog extends StatefulWidget {

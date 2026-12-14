@@ -111,6 +111,35 @@ class RecentCursor {
   final InteractionId id;
 }
 
+/// A search match joined with its party, so result rows never look the party
+/// up one at a time (#69). [rank] is 0 for an exact reference match, 1 for an
+/// exact party, contact or summary match and 2 for any other match.
+class SearchEntry extends InteractionEntry {
+  const SearchEntry({
+    required super.party,
+    required super.interaction,
+    required this.rank,
+  });
+  final int rank;
+}
+
+/// Keyset position for paging search results, which are ordered by rank,
+/// then newest first, then by ID so ties never repeat or skip across pages.
+class SearchCursor {
+  const SearchCursor({
+    required this.rank,
+    required this.timestamp,
+    required this.id,
+  });
+  SearchCursor.after(SearchEntry last)
+    : rank = last.rank,
+      timestamp = last.interaction.timestamp,
+      id = last.interaction.id;
+  final int rank;
+  final DateTime timestamp;
+  final InteractionId id;
+}
+
 class CreateInteractionCommand {
   const CreateInteractionCommand({
     required this.partyName,

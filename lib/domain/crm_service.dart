@@ -166,8 +166,18 @@ class CrmService {
     _changed();
   }
 
-  Future<List<Interaction>> searchInteractions(String query) =>
-      interactions.search(query);
+  /// Every match, best first.
+  Future<List<Interaction>> searchInteractions(String query) async => [
+    for (final entry in await interactions.search(query, limit: null))
+      entry.interaction,
+  ];
+
+  /// One page of matches joined with their party (the search screen, #69).
+  Future<List<SearchEntry>> searchPage(
+    String query, {
+    int limit = 50,
+    SearchCursor? after,
+  }) => interactions.search(query, limit: limit, after: after);
   Future<List<Interaction>> partyHistory(PartyId partyId) =>
       interactions.forParty(partyId);
   Future<List<Interaction>> outstandingFollowUps() =>
