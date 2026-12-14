@@ -9,11 +9,11 @@
 | Starting version / commit | 1.1.2+18 · `faffeb9` (unchanged; CHANGELOG entries are under `[Unreleased]`) |
 | Final integration commit | `27c4ded` on `overnight/integration-2026-12-15` (pushed; no PR; never merge it) |
 | Issues reviewed | 31 open issues (#75's whole queue, epics #41–#51, #56, #43, #44, #7, #26) |
-| New issues filed | 25: #76–#93, #101, #103, #109, #113, #116, #118 |
+| New issues filed | 26: #76–#93, #101, #103, #109, #113, #116, #118, #125 |
 | PRs opened | 24 implementation PRs + this report PR (Z) |
 | Codex | Every PR reviewed by Codex; 17 findings across 10 PRs, all fixed with regression tests and threads resolved. Status per PR is in the [Codex table](#codex-review-results). |
 | Tests | `flutter test` on the integration branch: **627 passed, 1 skipped** (baseline on `main`: 120) |
-| Platform CI on integration | Linux, Windows, macOS, Android API 34 and API 35 integration journeys pass. iOS simulator: ⚠️ CI run: the test tool never connects to the app (see Remaining work #1). Locally on iOS 27.2: core_journey 6/6 passes |
+| Platform CI on integration | Linux, Windows, macOS, Android API 34 and API 35 integration journeys pass. iOS simulator: ⚠️ CI run: the test tool never connects to the app (bisected to B3's notification-delegate line, #125). Locally on iOS 27.2: core_journey 6/6 passes |
 
 What changed, by area:
 
@@ -150,7 +150,7 @@ Legend: ✅ verified · ⚠️ partial · ❌ not verified (no device, simulator
 | Platform | Build | Automated (unit/widget) | Integration | Visual | Limitations / remaining manual testing |
 |---|---|---|---|---|---|
 | Android | ✅ CI debug APK (run 49376657521) | ✅ host `flutter test` | ✅ CI emulator API 34 and 35: journey tests pass on integration `27c4ded` | ❌ no screenshots | Notification permission prompt and delivery on a device. Backup on Android 7–10: the fallback is unit-tested only (#116). Multi-word search fix (#119) verified only through the emulator journey. |
-| iPhone | ✅ local and CI simulator builds | ✅ | ⚠️ local iOS 27.2 simulator: core_journey 6/6 on the integration code. ❌ CI (iOS 18.5): the tool never connects to the VM service (under investigation) | ⚠️ C4 iPhone simulator screenshots, light and dark | Notification prompt and tap-to-open on a device. |
+| iPhone | ✅ local and CI simulator builds | ✅ | ⚠️ local iOS 27.2 simulator: core_journey 6/6 on the integration code. ❌ CI (iOS 18.5): the tool never connects to the VM service; bisected to B3's notification-delegate line (#125) | ⚠️ C4 iPhone simulator screenshots, light and dark | Notification prompt and tap-to-open on a device. |
 | iPhone Duo closed | ✅ simulator build (iOS 27.2 runtime) | ✅ Duo layout widget tests (C3, C6) | ❌ | ✅ simulator screenshots: side column (C3), editor with keyboard bar (C6) | Real device. |
 | iPhone Duo open | ✅ (same build) | ✅ simulated fold tests | ❌ | ❌ Can't be driven: this Xcode 27.2 install has no Simulator.app, so no rotate or fold | #113 (open column and fold divider), #67 native acceptance. |
 | iPad | ✅ (same as the iOS build) | ✅ split-pane and resize widget tests (C1/C2) | ❌ | ❌ The iPad simulator was deleted to free disk space | Split View and Slide Over by hand. |
@@ -183,8 +183,9 @@ Local app builds tonight: **59**, counted per agent: A 15, B 11, C 17, D/H/integ
    - On the integration branch, the CI iOS job builds and launches the app, but `flutter test` never connects to the app's VM service. It times out with no test output.
    - Main-based code passes the same workflow.
    - Locally, on Xcode 27.2 / iOS 27.2, all 6 core_journey tests pass on the integration code. So the app starts and works.
-   - The failure shows up only on the CI runner (Xcode 16.4 / iOS 18.5). Leading suspect is B3 (#108): the `UNUserNotificationCenter` delegate line in `AppDelegate.swift` and/or the `flutter_local_notifications` registration, which changes which logs the test tool sees.
-   - Bisect status: A+B and A–D fail; three narrowing runs (A only, A+B, main+delegate line) were still running when this was written.
+   - The failure shows up only on the CI runner (Xcode 16.4 / iOS 18.5). **Cause isolated to B3 (#108)**: its one `AppDelegate.swift` line `UNUserNotificationCenter.current().delegate = self …` (the setup `flutter_local_notifications` recommends) is enough on its own to make the main-based F1 head fail the same way. Tracked in **#125**.
+   - Bisect: the F1 head passes (run 49396519519). The F1 head plus only the delegate line fails (run 49399593943, commit 1f2a867). A+B and A–D fail. The A-only and A+B instrumented reruns were cancelled before testing, so they are inconclusive.
+   - Next steps (#125): read `sim-json.log` from run 49399593943's `diag-ios` artifact, then try setting the delegate in `didInitializeImplicitFlutterEngine`. This needs a CI iOS run to confirm. Reminders still need a device check either way.
    - Diagnostic branches `overnight/integration-diag-*` exist only for this. Each holds one "do not merge" workflow commit; delete them when done.
 2. **Manual device testing**, per the platform matrix:
    - notification permission and tap-to-open (Android, iOS, macOS);
@@ -223,7 +224,7 @@ Local app builds tonight: **59**, counted per agent: A 15, B 11, C 17, D/H/integ
   - the integration branch passes 627 passed, 1 skipped tests;
   - the journey tests pass on macOS, Windows, Linux and Android (API 34 and 35).
 - **Why not release directly:**
-  1. The iOS CI integration run is unexplained (see Remaining work #1). The app works on iOS 27.2 locally, but the CI evidence is missing for iOS 18.5.
+  1. The iOS CI integration run fails once B3's notification-delegate line is in (#125; see Remaining work #1). The app works on iOS 27.2 locally, but the CI evidence is missing for iOS 18.5.
   2. This release upgrades every user's database to schema v5, which the released 1.1.2 cannot open. The upgrade is protected by the automatic pre-migration copy and has tests from v1–v4 fixtures, but it should still be rehearsed on a copy of real data.
   3. The new notification paths need a check on a real device.
 - **Suggested path:**
@@ -251,3 +252,4 @@ Local app builds tonight: **59**, counted per agent: A 15, B 11, C 17, D/H/integ
 - A3 journey test (#106) used `databaseFactory` before initialising it on Linux/Windows and FTS5 on Android; fixed (72464b4), merged down A4–A6, Codex re-reviewed clean on all four.
 - Integration branch `27c4ded`: all 24 PRs merged; 627 tests pass; matrix 49376657521 passes Linux, Windows, macOS, Android 34/35; iOS CI harness issue under investigation.
 - Final artefacts collected at `27c4ded` (Wasm local; others from CI).
+- iOS CI bisect: B3's notification-delegate line alone breaks the test tool's VM-service attach on the iOS 18.5 CI simulator (run 49399593943); filed #125. Not reproducible on iOS 27.2 locally.
