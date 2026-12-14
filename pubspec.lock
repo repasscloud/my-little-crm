@@ -287,6 +287,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.20.3"
+  iphone_duo:
+    dependency: "direct main"
+    description:
+      name: iphone_duo
+      sha256: abb6607694d9ff239d81ae973a1840efb8a49aaa42159545680b11255180d216
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.0"
   jni:
     dependency: transitive
     description:

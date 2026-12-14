@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
@@ -321,68 +322,139 @@ class _AppShellState extends State<AppShell> {
     ModalRoute.isCurrentOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        _updateLayout(context, constraints.maxWidth);
+        // While the pushed history covers the shell, the shell can still be
+        // rebuilt (an inherited change) with its last, stale constraints;
+        // the route reports the window then.
+        if (_historyRoute == null || _layout == null) {
+          _updateLayout(context, constraints.maxWidth);
+        }
         if (_pushWhenCurrent) _scheduleReconcile();
         return _scaffold(_layout!);
       },
     );
   }
 
+  /// The compact body. The lists keep out of a side inset (a notch, or the
+  /// iPhone Duo's status bar column); in the column, the side tabs float over
+  /// that inset, so they wrap the [SafeArea] rather than sit inside it.
+  Widget _compactBody(
+    Widget content, {
+    required bool column,
+    required int selectedIndex,
+  }) {
+    final safe = SafeArea(top: false, bottom: false, child: content);
+    if (!column) return safe;
+    return SideTabBar(
+      tabs: [
+        for (final d in _destinations)
+          SideTab(
+            icon: d.icon,
+            // The side tabs read only their label, so it carries the count.
+            label: d.label == 'Follow-ups' && _overdue > 0
+                ? 'Follow-ups, $_overdue overdue'
+                : d.label,
+          ),
+      ],
+      currentIndex: selectedIndex,
+      onTap: _select,
+      child: safe,
+    );
+  }
+
   Widget _scaffold(_ShellLayout layout) {
     final compact = layout.sizeClass == WindowSizeClass.compact;
     final extended = layout.extendedRail;
+    // The status bar runs down a side of a compact window (the iPhone Duo
+    // closed): the tabs, New and the overflow move into that column, as iOS
+    // does (#65). Everywhere else the bars stay as they were.
+    final column = compact && SideTabBar.show(context);
     final transfer = LedgerTransfer(service);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
+    void add() => editInteraction(context, service);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('My Little CRM'),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            onSelected: (value) => switch (value) {
-              'export' => transfer.exportEverything(context),
-              'export-pdf' => transfer.exportEverythingPdf(context),
-              _ => transfer.importExport(context),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'export',
-                child: ListTile(
-                  leading: Icon(Icons.download_outlined),
-                  title: Text('Export everything (JSON)'),
-                  subtitle: Text('Not encrypted'),
+      appBar: column
+          ? DuoAppBar(
+              title: const Text('My Little CRM'),
+              actions: [
+                DuoAction(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Add interaction',
+                  systemImage: 'plus',
+                  onPressed: add,
                 ),
-              ),
-              PopupMenuItem(
-                value: 'export-pdf',
-                child: ListTile(
-                  leading: Icon(Icons.picture_as_pdf_outlined),
-                  title: Text('Export everything (PDF)'),
-                  subtitle: Text(
-                    'Readable report · not encrypted or importable',
-                  ),
+              ],
+              menu: [
+                DuoMenuItem(
+                  title: 'Export everything (JSON, not encrypted)',
+                  icon: const Icon(Icons.download_outlined),
+                  systemImage: 'square.and.arrow.down',
+                  onSelected: () => transfer.exportEverything(context),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'import',
-                child: ListTile(
-                  leading: Icon(Icons.upload_outlined),
-                  title: Text('Import an export'),
-                  subtitle: Text('Into an empty ledger only'),
+                DuoMenuItem(
+                  title: 'Export everything (PDF report)',
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  systemImage: 'doc.richtext',
+                  onSelected: () => transfer.exportEverythingPdf(context),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => editInteraction(context, service),
-        icon: const Icon(Icons.add),
-        label: const Text('Add interaction'),
-      ),
+                DuoMenuItem(
+                  title: 'Import an export (empty ledger only)',
+                  icon: const Icon(Icons.upload_outlined),
+                  systemImage: 'square.and.arrow.up',
+                  onSelected: () => transfer.importExport(context),
+                ),
+              ],
+            )
+          : AppBar(
+              title: const Text('My Little CRM'),
+              actions: [
+                PopupMenuButton<String>(
+                  tooltip: 'More options',
+                  onSelected: (value) => switch (value) {
+                    'export' => transfer.exportEverything(context),
+                    'export-pdf' => transfer.exportEverythingPdf(context),
+                    _ => transfer.importExport(context),
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'export',
+                      child: ListTile(
+                        leading: Icon(Icons.download_outlined),
+                        title: Text('Export everything (JSON)'),
+                        subtitle: Text('Not encrypted'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'export-pdf',
+                      child: ListTile(
+                        leading: Icon(Icons.picture_as_pdf_outlined),
+                        title: Text('Export everything (PDF)'),
+                        subtitle: Text(
+                          'Readable report · not encrypted or importable',
+                        ),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'import',
+                      child: ListTile(
+                        leading: Icon(Icons.upload_outlined),
+                        title: Text('Import an export'),
+                        subtitle: Text('Into an empty ledger only'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+      floatingActionButton: column
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: add,
+              icon: const Icon(Icons.add),
+              label: const Text('Add interaction'),
+            ),
       body: compact
-          ? content
+          ? _compactBody(content, column: column, selectedIndex: selectedIndex)
           : Row(
               children: [
                 NavigationRail(
@@ -417,7 +489,7 @@ class _AppShellState extends State<AppShell> {
                 ),
               ],
             ),
-      bottomNavigationBar: compact
+      bottomNavigationBar: compact && !column
           ? NavigationBar(
               selectedIndex: selectedIndex,
               onDestinationSelected: _select,

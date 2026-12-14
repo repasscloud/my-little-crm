@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
@@ -262,108 +263,152 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   Widget build(BuildContext context) {
     final format = AppDateFormat.of(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
-        title: Text(party.name),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Export history',
-            icon: const Icon(Icons.ios_share),
-            onSelected: (format) => _export(context, format),
-            itemBuilder: (_) => [
-              for (final format in ['PDF', 'JSON'])
-                PopupMenuItem(value: format, child: Text('Export $format')),
-            ],
-          ),
-          PopupMenuButton<_PartyAction>(
-            tooltip: 'Party actions',
-            onSelected: _onAction,
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: _PartyAction.rename,
-                child: ListTile(
-                  leading: Icon(Icons.edit_outlined),
-                  title: Text('Rename'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _PartyAction.merge,
-                child: ListTile(
-                  leading: Icon(Icons.merge_type),
-                  title: Text('Merge into another party'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _PartyAction.delete,
-                child: ListTile(
-                  leading: Icon(Icons.delete_outline),
-                  title: Text('Delete party'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: FutureBuilder<List<Interaction>>(
-        future: _history,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Could not load history. Please try again.'),
-                  TextButton(onPressed: _refresh, child: const Text('Retry')),
-                ],
-              ),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.data!.isEmpty) {
-            return const Center(child: Text('No interactions with this party'));
-          }
-          return ListView(
-            // Lay out every row of a highlighted history (one party's, so
-            // bounded) so the highlighted one can be scrolled into view
-            // wherever it is (#66).
-            scrollCacheExtent: widget.highlight == null
-                ? null
-                : const ScrollCacheExtent.pixels(100000),
-            children: [
-              for (final item in snapshot.data!)
-                RevealSelected(
-                  selected: item.id == widget.highlight,
-                  child: ListTile(
-                    selected: item.id == widget.highlight,
-                    onTap: () => editInteraction(
-                      context,
-                      service,
-                      existing: item,
-                      partyName: party.name,
-                    ),
-                    title: Text(item.summary),
-                    subtitle: Text(
-                      [
-                        '${format.dateTime(item.timestamp)} · ${item.method.name}',
-                        if (item.contactName != null) item.contactName!,
-                        ...item.referenceNumbers,
-                        if (item.commitment != null) item.commitment!,
-                        if (item.followUp != null)
-                          'Follow-up '
-                              '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                              ': ${item.followUp!.status.name}',
-                      ].join('\n'),
-                    ),
-                    trailing: item.followUp?.status == FollowUpStatus.completed
-                        ? const Icon(Icons.check_circle)
-                        : const Icon(Icons.edit_outlined),
+      // In the iPhone Duo's status bar column (#65) Back and the party's
+      // actions stand under the clock, as iOS draws them.
+      appBar: !widget.embedded && SideToolbar.show(context)
+          ? DuoAppBar(
+              title: Text(party.name),
+              menu: [
+                for (final format in ['PDF', 'JSON'])
+                  DuoMenuItem(
+                    title: 'Export $format',
+                    icon: const Icon(Icons.ios_share),
+                    systemImage: 'square.and.arrow.up',
+                    onSelected: () => _export(context, format),
                   ),
+                DuoMenuItem(
+                  title: 'Rename',
+                  icon: const Icon(Icons.edit_outlined),
+                  systemImage: 'pencil',
+                  onSelected: () => _onAction(_PartyAction.rename),
                 ),
-            ],
-          );
-        },
+                DuoMenuItem(
+                  title: 'Merge into another party',
+                  icon: const Icon(Icons.merge_type),
+                  systemImage: 'arrow.triangle.merge',
+                  onSelected: () => _onAction(_PartyAction.merge),
+                ),
+                DuoMenuItem(
+                  title: 'Delete party',
+                  icon: const Icon(Icons.delete_outline),
+                  systemImage: 'trash',
+                  destructive: true,
+                  onSelected: () => _onAction(_PartyAction.delete),
+                ),
+              ],
+            )
+          : AppBar(
+              automaticallyImplyLeading: !widget.embedded,
+              title: Text(party.name),
+              actions: [
+                PopupMenuButton<String>(
+                  tooltip: 'Export history',
+                  icon: const Icon(Icons.ios_share),
+                  onSelected: (format) => _export(context, format),
+                  itemBuilder: (_) => [
+                    for (final format in ['PDF', 'JSON'])
+                      PopupMenuItem(
+                        value: format,
+                        child: Text('Export $format'),
+                      ),
+                  ],
+                ),
+                PopupMenuButton<_PartyAction>(
+                  tooltip: 'Party actions',
+                  onSelected: _onAction,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: _PartyAction.rename,
+                      child: ListTile(
+                        leading: Icon(Icons.edit_outlined),
+                        title: Text('Rename'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _PartyAction.merge,
+                      child: ListTile(
+                        leading: Icon(Icons.merge_type),
+                        title: Text('Merge into another party'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _PartyAction.delete,
+                      child: ListTile(
+                        leading: Icon(Icons.delete_outline),
+                        title: Text('Delete party'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ) as PreferredSizeWidget,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: FutureBuilder<List<Interaction>>(
+          future: _history,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Could not load history. Please try again.'),
+                    TextButton(onPressed: _refresh, child: const Text('Retry')),
+                  ],
+                ),
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.data!.isEmpty) {
+              return const Center(
+                child: Text('No interactions with this party'),
+              );
+            }
+            return ListView(
+              // Lay out every row of a highlighted history (one party's, so
+              // bounded) so the highlighted one can be scrolled into view
+              // wherever it is (#66).
+              scrollCacheExtent: widget.highlight == null
+                  ? null
+                  : const ScrollCacheExtent.pixels(100000),
+              children: [
+                for (final item in snapshot.data!)
+                  RevealSelected(
+                    selected: item.id == widget.highlight,
+                    child: ListTile(
+                      selected: item.id == widget.highlight,
+                      onTap: () => editInteraction(
+                        context,
+                        service,
+                        existing: item,
+                        partyName: party.name,
+                      ),
+                      title: Text(item.summary),
+                      subtitle: Text(
+                        [
+                          '${format.dateTime(item.timestamp)} · ${item.method.name}',
+                          if (item.contactName != null) item.contactName!,
+                          ...item.referenceNumbers,
+                          if (item.commitment != null) item.commitment!,
+                          if (item.followUp != null)
+                            'Follow-up '
+                                '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
+                                ': ${item.followUp!.status.name}',
+                        ].join('\n'),
+                      ),
+                      trailing:
+                          item.followUp?.status == FollowUpStatus.completed
+                          ? const Icon(Icons.check_circle)
+                          : const Icon(Icons.edit_outlined),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
