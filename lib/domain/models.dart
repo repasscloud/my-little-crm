@@ -26,11 +26,14 @@ class Party {
 }
 
 class FollowUp {
+  /// [completedAt] is kept only for a completed follow-up; an open one never
+  /// has it.
   const FollowUp({
     required this.dueAt,
     this.status = FollowUpStatus.open,
     this.hasTime = false,
-  });
+    DateTime? completedAt,
+  }) : completedAt = status == FollowUpStatus.completed ? completedAt : null;
 
   /// For a day-only follow-up ([hasTime] false) this is local midnight at the
   /// start of the due day; the item is treated as due at the end of that day.
@@ -38,10 +41,16 @@ class FollowUp {
   final FollowUpStatus status;
   final bool hasTime;
 
-  FollowUp complete() => FollowUp(
+  /// When it was marked completed (#101). Null while open, and for
+  /// follow-ups completed before schema 5 recorded it: no time is invented
+  /// for those.
+  final DateTime? completedAt;
+
+  FollowUp complete(DateTime at) => FollowUp(
     dueAt: dueAt,
     status: FollowUpStatus.completed,
     hasTime: hasTime,
+    completedAt: at,
   );
 
   /// The moment the follow-up becomes overdue.
@@ -86,6 +95,10 @@ class Interaction {
   final List<String> referenceNumbers;
   final String? commitment;
   final FollowUp? followUp;
+
+  /// When the follow-up was completed, if it is and that was recorded.
+  DateTime? get followUpCompletedAt => followUp?.completedAt;
+
   Interaction copyWith({
     PartyId? partyId,
     String? summary,

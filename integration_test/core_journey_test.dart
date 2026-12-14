@@ -203,6 +203,37 @@ void main() {
     await copy.close();
   });
 
+  testWidgets('native SQLite records when a follow-up was completed', (
+    tester,
+  ) async {
+    final directory = await Directory.systemTemp.createTemp('crm-v5-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/crm.sqlite';
+    final at = DateTime.utc(2026, 12, 15, 9, 30);
+    var db = await AppDatabase.open(path: path);
+    var service = CrmService(
+      parties: LocalPartyRepository(db, clock: FixedClock(at)),
+      interactions: LocalInteractionRepository(db, clock: FixedClock(at)),
+      clock: FixedClock(at),
+    );
+    final item = await service.createInteraction(
+      CreateInteractionCommand(
+        partyName: 'Acme',
+        summary: 'Call back',
+        followUpDueAt: DateTime.utc(2026, 12, 20),
+      ),
+    );
+    await service.completeFollowUp(item.id);
+    await db.close();
+
+    db = await AppDatabase.open(path: path);
+    addTearDown(db.close);
+    expect((await db.getInteraction(item.id))!.followUpCompletedAt, at);
+    expect((await db.completedFollowUps(since: at)).map((i) => i.id), [
+      item.id,
+    ]);
+  });
+
   testWidgets('native SQLite backs up and restores into another ledger', (
     tester,
   ) async {

@@ -53,6 +53,15 @@ abstract interface class InteractionRepository {
   Future<List<Interaction>> forParty(PartyId partyId);
   Future<List<Interaction>> openFollowUps();
 
+  /// Up to [limit] completed follow-ups, the most recently completed first
+  /// (#101). With [since], only those completed at or after it, so the ones
+  /// completed before schema 5 recorded the time are left out; without it
+  /// they come last, latest due date first.
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  });
+
   /// Newest-first page of interactions joined with their party.
   Future<List<InteractionEntry>> recent({int limit = 50, RecentCursor? after});
   Future<int> countForParty(PartyId partyId);
@@ -83,9 +92,9 @@ abstract interface class InteractionRepository {
     bool mustExist = false,
   });
 
-  /// Marks the open follow-up of [id] completed, changing nothing else.
-  /// Returns false when there is no open follow-up to complete.
-  Future<bool> completeFollowUp(InteractionId id);
+  /// Marks the open follow-up of [id] completed [at] that moment, changing
+  /// nothing else. Returns false when there is no open follow-up to complete.
+  Future<bool> completeFollowUp(InteractionId id, {required DateTime at});
 
   /// Every party (by name) and interaction (oldest first, with references)
   /// as one consistent view, finished before the caller formats or saves it
@@ -339,6 +348,29 @@ class MemoryInteractionRepository implements InteractionRepository {
         ..sort((a, b) => a.followUp!.dueAt.compareTo(b.followUp!.dueAt));
 
   @override
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  }) async {
+    final done = _items.values.where((item) {
+      final followUp = item.followUp;
+      if (followUp?.status != FollowUpStatus.completed) return false;
+      final at = followUp!.completedAt;
+      return since == null || (at != null && !at.isBefore(since));
+    }).toList();
+    int byCompletion(Interaction a, Interaction b) {
+      final x = a.followUpCompletedAt;
+      final y = b.followUpCompletedAt;
+      if (x != null && y != null && x != y) return y.compareTo(x);
+      if ((x == null) != (y == null)) return x == null ? 1 : -1;
+      final due = b.followUp!.dueAt.compareTo(a.followUp!.dueAt);
+      return due != 0 ? due : a.id.compareTo(b.id);
+    }
+
+    return (done..sort(byCompletion)).take(limit).toList();
+  }
+
+  @override
   Future<List<InteractionEntry>> recent({
     int limit = 50,
     RecentCursor? after,
@@ -412,13 +444,16 @@ class MemoryInteractionRepository implements InteractionRepository {
   }
 
   @override
-  Future<bool> completeFollowUp(InteractionId id) async {
+  Future<bool> completeFollowUp(
+    InteractionId id, {
+    required DateTime at,
+  }) async {
     final item = _items[id];
     final followUp = item?.followUp;
     if (followUp == null || followUp.status != FollowUpStatus.open) {
       return false;
     }
-    await save(item!.copyWith(followUp: followUp.complete()));
+    await save(item!.copyWith(followUp: followUp.complete(at)));
     return true;
   }
 

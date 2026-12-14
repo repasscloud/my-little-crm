@@ -105,7 +105,7 @@ class CrmService {
       contactName: _optional(draft.contactName),
       referenceNumbers: _references(draft.referenceNumbers),
       commitment: _optional(draft.commitment),
-      followUp: draft.followUp,
+      followUp: _completion(original.followUp, draft.followUp),
     );
     // A move resolves the target party in the same transaction (#74).
     final saved = target == null
@@ -119,6 +119,24 @@ class CrmService {
           );
     _changed();
     return saved;
+  }
+
+  /// The edited follow-up with its completion time (#101). It stays
+  /// completed through an edit, even of its date, as the editor keeps the
+  /// status, so the recorded time is kept; a reopened (or removed) follow-up
+  /// has none. One completed by the edit itself is completed now.
+  FollowUp? _completion(FollowUp? original, FollowUp? edited) {
+    if (edited == null || edited.status != FollowUpStatus.completed) {
+      return edited;
+    }
+    if (edited.completedAt != null) return edited;
+    final wasCompleted = original?.status == FollowUpStatus.completed;
+    return FollowUp(
+      dueAt: edited.dueAt,
+      hasTime: edited.hasTime,
+      status: FollowUpStatus.completed,
+      completedAt: wasCompleted ? original!.completedAt : clock.now(),
+    );
   }
 
   /// Deletes an interaction and returns it so the caller can offer undo.
@@ -202,8 +220,20 @@ class CrmService {
   /// Completes an open follow-up in one write, so a concurrent edit to the
   /// record is not overwritten by a stale copy (#74).
   Future<void> completeFollowUp(InteractionId id) async {
-    if (await interactions.completeFollowUp(id)) _changed();
+    if (await interactions.completeFollowUp(id, at: clock.now())) _changed();
   }
+
+  /// How far back "Recently completed" looks (#101).
+  static const recentlyCompletedWindow = Duration(days: 14);
+
+  /// Follow-ups completed within [window] of now, most recent first (#101).
+  Future<List<Interaction>> recentlyCompletedFollowUps({
+    Duration window = recentlyCompletedWindow,
+    int limit = 20,
+  }) => interactions.completedFollowUps(
+    since: clock.now().subtract(window),
+    limit: limit,
+  );
 
   Future<List<Interaction>> searchInteractions(String query) =>
       interactions.search(query);

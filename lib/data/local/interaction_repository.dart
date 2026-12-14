@@ -76,8 +76,14 @@ class LocalInteractionRepository implements InteractionRepository {
   );
 
   @override
-  Future<bool> completeFollowUp(InteractionId id) =>
-      _database.completeFollowUp(id);
+  Future<bool> completeFollowUp(InteractionId id, {required DateTime at}) =>
+      _database.completeFollowUp(id, at: at);
+
+  @override
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  }) => _database.completedFollowUps(since: since, limit: limit);
 
   @override
   Future<(List<Party>, List<Interaction>)> snapshot() => _database.snapshot();
