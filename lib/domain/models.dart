@@ -9,9 +9,20 @@ enum FollowUpStatus { open, completed }
 enum FollowUpUrgency { overdue, today, upcoming }
 
 class Party {
-  const Party({required this.id, required this.name});
+  const Party({required this.id, required this.name, this.createdAt});
   final PartyId id;
   final String name;
+
+  /// When the party was first recorded. Null only for a party read from a
+  /// version 1 export written before this field existed (#76); stores fill it
+  /// in on import.
+  final DateTime? createdAt;
+
+  Party copyWith({String? name, DateTime? createdAt}) => Party(
+    id: id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+  );
 }
 
 class FollowUp {
@@ -147,6 +158,42 @@ class UpdateInteractionCommand {
   /// The interaction ID and creation timestamp are kept (#33).
   final String? targetPartyName;
 }
+
+/// Everything a party delete removed, so it can be undone (#81).
+class PartyArchive {
+  const PartyArchive({required this.party, required this.interactions});
+  final Party party;
+
+  /// Every interaction the party had, with references and follow-ups.
+  final List<Interaction> interactions;
+}
+
+/// What a merge changed, so it can be undone (#81): the removed [source]
+/// party and exactly the interactions that moved to [target].
+class MergeRecord {
+  const MergeRecord({
+    required this.source,
+    required this.target,
+    required this.moved,
+  });
+  final Party source;
+  final PartyId target;
+  final List<InteractionId> moved;
+}
+
+/// Undo refused because a party with the same (Unicode-folded) name or ID
+/// exists again.
+String undoNameClashMessage(String name) =>
+    'Can\'t undo: a party named "$name" exists now.';
+
+/// Undo refused because records it would restore or move back have changed.
+const undoChangedMessage =
+    'Can\'t undo: some of these records have changed since.';
+
+/// An edit refused because the interaction was deleted in the meantime
+/// (#103). Saving it would bring the deleted record back.
+const interactionGoneMessage =
+    'This interaction was deleted, so the change was not saved.';
 
 /// Why an import was refused: imports only go into an empty ledger.
 const ledgerNotEmptyMessage =
