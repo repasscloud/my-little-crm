@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/clock.dart';
+import 'backup_format.dart';
 import 'ledger.dart';
+import 'ledger_backup.dart';
 import 'models.dart';
 import 'models.dart' as models show ledgerNotEmptyMessage;
 import 'repositories.dart';
@@ -12,6 +14,7 @@ class CrmService {
     required this.parties,
     required this.interactions,
     required this.clock,
+    this.backup,
   }) {
     // In-memory interactions need the party store to show and search party
     // names, as the SQLite join does (#78).
@@ -34,6 +37,9 @@ class CrmService {
   final PartyRepository parties;
   final InteractionRepository interactions;
   final Clock clock;
+
+  /// Whole-ledger backup and restore; null in the demo and on the web (#44).
+  final LedgerBackup? backup;
 
   /// Increments after every successful change, so open screens and panes can
   /// refresh (for example both histories after a move, or after an undo).
@@ -241,6 +247,25 @@ class CrmService {
       parties: withPartyDates(ledger.parties, ledger.interactions, clock.now()),
       interactions: ledger.interactions,
     );
+    _changed();
+  }
+
+  /// A complete `.crmbackup` file of the live ledger (#44).
+  Future<Uint8List> createBackup() =>
+      (backup ?? (throw UnsupportedError(backupUnavailableMessage))).create();
+
+  /// Reads a backup's manifest for the confirmation, checking its format,
+  /// versions and checksum. Throws [BackupFormatException].
+  BackupManifest inspectBackup(List<int> bytes) =>
+      (backup ?? (throw UnsupportedError(backupUnavailableMessage))).inspect(
+        bytes,
+      );
+
+  /// Replaces the live ledger with a validated backup, then tells every open
+  /// screen to reload (#44). On failure nothing changes.
+  Future<void> restoreBackup(List<int> bytes) async {
+    await (backup ?? (throw UnsupportedError(backupUnavailableMessage)))
+        .restore(bytes);
     _changed();
   }
 

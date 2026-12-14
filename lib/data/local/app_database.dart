@@ -8,10 +8,18 @@ import 'database_opener_io.dart'
 
 /// Versioned SQLite store with Dart-normalized Unicode search values.
 class AppDatabase {
-  AppDatabase._(this._database);
+  AppDatabase._(this._database, {this.filePath, this.useFfi = false});
 
   static const schemaVersion = 4;
-  final Database _database;
+
+  /// Replaced only by [replaceFile] (backup restore, #44).
+  Database _database;
+
+  /// The database file, or null for an in-memory database.
+  final String? filePath;
+
+  /// Whether the file is opened through sqflite_common_ffi.
+  final bool useFfi;
 
   /// Opens the persistent database (native platforms only; the web build is
   /// in-memory only and throws [UnsupportedError]).
@@ -26,27 +34,72 @@ class AppDatabase {
     bool useFfi = false,
     @visibleForTesting
     Future<void> Function(String from, String to)? writeBackup,
+    bool upgradeBackup = true,
   }) async {
-    final database = await platform.openFileDatabase(
+    final database = await _openFile(
       path,
-      fileName: fileName,
       useFfi: useFfi,
       writeBackup: writeBackup,
-      options: OpenDatabaseOptions(
-        version: schemaVersion,
-        onConfigure: (db) async {
-          await db.execute('PRAGMA foreign_keys = ON');
-          await db.execute('PRAGMA recursive_triggers = ON');
-        },
-        onCreate: (db, version) => _createSchema(db),
-        onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) await _addUnicodeSearchColumns(db);
-          if (oldVersion < 3) await _normalizeTimestamps(db);
-          if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
-        },
-      ),
+      upgradeBackup: upgradeBackup,
     );
-    return AppDatabase._(database);
+    return AppDatabase._(database, filePath: database.path, useFfi: useFfi);
+  }
+
+  static Future<Database> _openFile(
+    String? path, {
+    required bool useFfi,
+    Future<void> Function(String from, String to)? writeBackup,
+    bool upgradeBackup = true,
+  }) => platform.openFileDatabase(
+    path,
+    fileName: fileName,
+    useFfi: useFfi,
+    writeBackup: writeBackup,
+    upgradeBackup: upgradeBackup,
+    options: OpenDatabaseOptions(
+      version: schemaVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.execute('PRAGMA recursive_triggers = ON');
+      },
+      onCreate: (db, version) => _createSchema(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _addUnicodeSearchColumns(db);
+        if (oldVersion < 3) await _normalizeTimestamps(db);
+        if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
+      },
+    ),
+  );
+
+  /// Writes a consistent, self-contained copy of the whole database to the
+  /// new file [target] (`VACUUM INTO`): never a copy of the live file (#44).
+  Future<void> vacuumInto(String target) =>
+      _database.execute('VACUUM INTO ?', [target]);
+
+  /// Throws a [StateError] unless SQLite's integrity and foreign-key checks
+  /// both pass.
+  Future<void> checkIntegrity() async {
+    final integrity = await _database.rawQuery('PRAGMA integrity_check');
+    if (integrity.length != 1 || integrity.single.values.single != 'ok') {
+      throw StateError('The database failed its integrity check');
+    }
+    if ((await _database.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+      throw StateError('The database has records with missing links');
+    }
+  }
+
+  /// Closes the connection, runs [swap] (which replaces the file at
+  /// [filePath]), then reopens the file, upgrading it if needed. Repositories
+  /// keep working on the new connection (#44). If reopening fails the
+  /// connection stays closed and the error is rethrown; the caller restores
+  /// a kept copy with another [replaceFile].
+  Future<void> replaceFile(Future<void> Function() swap) async {
+    final path =
+        filePath ??
+        (throw UnsupportedError('An in-memory database has no file'));
+    if (_database.isOpen) await _database.close();
+    await swap();
+    _database = await _openFile(path, useFfi: useFfi);
   }
 
   /// The live database's file name. Changing it (or its directory, see

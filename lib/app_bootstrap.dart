@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'core/clock.dart';
+import 'data/local/ledger_backup.dart';
 import 'core/log.dart';
 import 'data/local/app_database.dart';
 import 'data/local/interaction_repository.dart';
@@ -92,6 +93,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
         parties: LocalPartyRepository(database, clock: widget.clock),
         interactions: LocalInteractionRepository(database, clock: widget.clock),
         clock: widget.clock,
+        backup: localLedgerBackup(database, clock: widget.clock),
       );
       final seed = widget.seed ?? (widget.demo ? seedDemoLedger : null);
       await seed?.call(service);

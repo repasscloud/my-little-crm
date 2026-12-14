@@ -16,11 +16,17 @@ for anything inside the current constraints, and rerun `flutter analyze`,
 | `intl` | Localized dates (`lib/core/date_format.dart`) |
 | `pdf` | Party-history and whole-ledger PDF reports |
 | `file_picker` | Native save/open pickers for exports and imports |
+| `archive` | The ZIP container of `.crmbackup` files (docs/BACKUP-RESTORE.md); already locked through `pdf` and `image` |
+| `crypto` | SHA-256 of the backup's database snapshot; already locked through `uuid`, `pdf` and `sqlite3` |
 
 Removed in v1.1.1, because none of them was used: `flutter_riverpod`
 (its only use was an empty `ProviderScope`), `go_router` (never imported;
 the app uses `Navigator`) and `cupertino_icons` (no `CupertinoIcons` usage).
 Re-add one only together with code that uses it.
+
+`archive` and `crypto` became direct in #44. Both were already in
+`pubspec.lock` as transitive dependencies, so adding them changed no
+locked version and added no new package.
 
 ## Held back on purpose
 

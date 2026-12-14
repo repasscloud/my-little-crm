@@ -40,16 +40,13 @@ Future<Database> openFileDatabase(
   required bool useFfi,
   required OpenDatabaseOptions options,
   WriteBackup? writeBackup,
+  bool upgradeBackup = true,
 }) async {
-  final factory =
-      !useFfi && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)
-      ? native.databaseFactory
-      : databaseFactoryFfi;
-  if (useFfi || Platform.isWindows || Platform.isLinux) sqfliteFfiInit();
+  final factory = fileDatabaseFactory(useFfi: useFfi);
   final location = path ?? await defaultDatabasePath(fileName);
   await Directory(File(location).parent.path).create(recursive: true);
   final target = options.version;
-  if (target != null) {
+  if (target != null && upgradeBackup) {
     await backupBeforeUpgrade(
       factory,
       location,
@@ -58,6 +55,28 @@ Future<Database> openFileDatabase(
     );
   }
   return factory.openDatabase(location, options: options);
+}
+
+/// The SQLite factory for database files on this platform.
+DatabaseFactory fileDatabaseFactory({required bool useFfi}) {
+  if (useFfi || Platform.isWindows || Platform.isLinux) sqfliteFfiInit();
+  return !useFfi && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)
+      ? native.databaseFactory
+      : databaseFactoryFfi;
+}
+
+/// The schema version (`PRAGMA user_version`) of the file at [path], read
+/// through a short read-only connection.
+Future<int> readSchemaVersion(String path, {required bool useFfi}) async {
+  final probe = await fileDatabaseFactory(useFfi: useFfi).openDatabase(
+    path,
+    options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+  );
+  try {
+    return await probe.getVersion();
+  } finally {
+    await probe.close();
+  }
 }
 
 /// How many pre-upgrade backups are kept next to the database.

@@ -5,6 +5,7 @@ import 'core/date_format.dart';
 import 'demo/demo_banner.dart';
 import 'domain/crm_service.dart';
 import 'domain/models.dart';
+import 'features/export/backup_restore.dart';
 import 'features/export/ledger_transfer.dart';
 import 'features/follow_ups/follow_ups_screen.dart';
 import 'features/interactions/interaction_editor.dart';
@@ -212,6 +213,7 @@ class _InteractionHomeState extends State<InteractionHome> {
     final compact = width < compactMaxWidth;
     final expanded = width >= expandedMinWidth;
     final transfer = LedgerTransfer(service);
+    final backup = BackupRestore(service);
     final content = _content(expanded);
     return Scaffold(
       appBar: AppBar(
@@ -222,6 +224,8 @@ class _InteractionHomeState extends State<InteractionHome> {
             onSelected: (value) => switch (value) {
               'export' => transfer.exportEverything(context),
               'export-pdf' => transfer.exportEverythingPdf(context),
+              'backup' => backup.backUp(context),
+              'restore' => backup.restore(context),
               _ => transfer.importExport(context),
             },
             itemBuilder: (_) => const [
@@ -249,6 +253,22 @@ class _InteractionHomeState extends State<InteractionHome> {
                   leading: Icon(Icons.upload_outlined),
                   title: Text('Import an export'),
                   subtitle: Text('Into an empty ledger only'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'backup',
+                child: ListTile(
+                  leading: Icon(Icons.backup_outlined),
+                  title: Text('Back up…'),
+                  subtitle: Text('Whole ledger · not encrypted'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'restore',
+                child: ListTile(
+                  leading: Icon(Icons.settings_backup_restore),
+                  title: Text('Restore from backup…'),
+                  subtitle: Text('Replaces this ledger'),
                 ),
               ),
             ],

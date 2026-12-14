@@ -9,6 +9,7 @@ import 'package:my_little_crm/app.dart';
 import 'package:my_little_crm/core/clock.dart';
 import 'package:my_little_crm/data/local/app_database.dart';
 import 'package:my_little_crm/data/local/interaction_repository.dart';
+import 'package:my_little_crm/data/local/ledger_backup.dart';
 import 'package:my_little_crm/data/local/party_repository.dart';
 import 'package:my_little_crm/domain/crm_service.dart';
 import 'package:my_little_crm/domain/ledger.dart';
@@ -198,6 +199,53 @@ void main() {
     expect(await copy.getVersion(), 1);
     expect((await copy.query('parties')).single['name'], 'Acme');
     await copy.close();
+  });
+
+  testWidgets('native SQLite backs up and restores into another ledger', (
+    tester,
+  ) async {
+    final directory = await Directory.systemTemp.createTemp('crm-restore-');
+    addTearDown(() => directory.delete(recursive: true));
+    final clock = FixedClock(DateTime.utc(2026, 12, 1, 9));
+    Future<(AppDatabase, CrmService)> open(String name) async {
+      final db = await AppDatabase.open(path: '${directory.path}/$name');
+      return (
+        db,
+        CrmService(
+          parties: LocalPartyRepository(db, clock: clock),
+          interactions: LocalInteractionRepository(db, clock: clock),
+          clock: clock,
+          backup: localLedgerBackup(db, clock: clock),
+        ),
+      );
+    }
+
+    final (sourceDb, source) = await open('source/crm.sqlite');
+    await source.createInteraction(
+      const CreateInteractionCommand(
+        partyName: 'Acme Insurance',
+        summary: 'Premium disputed',
+        referenceNumbers: ['POL-1'],
+      ),
+    );
+    final file = await source.createBackup();
+    final expected = (await source.snapshot()).toJson();
+    await sourceDb.close();
+
+    final (targetDb, target) = await open('target/crm.sqlite');
+    await target.createInteraction(
+      const CreateInteractionCommand(partyName: 'Other', summary: 'Replaced'),
+    );
+    await target.restoreBackup(file);
+    expect((await target.snapshot()).toJson(), expected);
+    expect(await target.searchInteractions('prem disp'), hasLength(1));
+    expect(
+      Directory('${directory.path}/target')
+          .listSync()
+          .where((e) => e.path.contains('.pre-restore-')),
+      hasLength(1),
+    );
+    await targetDb.close();
   });
 
   testWidgets('v1.1.0 record management keeps native search consistent', (
