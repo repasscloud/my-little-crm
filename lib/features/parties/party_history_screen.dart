@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../core/date_format.dart';
+import '../../core/reveal_selected.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/history_export_service.dart';
@@ -323,32 +325,41 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
             return const Center(child: Text('No interactions with this party'));
           }
           return ListView(
+            // Lay out every row of a highlighted history (one party's, so
+            // bounded) so the highlighted one can be scrolled into view
+            // wherever it is (#66).
+            scrollCacheExtent: widget.highlight == null
+                ? null
+                : const ScrollCacheExtent.pixels(100000),
             children: [
               for (final item in snapshot.data!)
-                ListTile(
+                RevealSelected(
                   selected: item.id == widget.highlight,
-                  onTap: () => editInteraction(
-                    context,
-                    service,
-                    existing: item,
-                    partyName: party.name,
+                  child: ListTile(
+                    selected: item.id == widget.highlight,
+                    onTap: () => editInteraction(
+                      context,
+                      service,
+                      existing: item,
+                      partyName: party.name,
+                    ),
+                    title: Text(item.summary),
+                    subtitle: Text(
+                      [
+                        '${format.dateTime(item.timestamp)} · ${item.method.name}',
+                        if (item.contactName != null) item.contactName!,
+                        ...item.referenceNumbers,
+                        if (item.commitment != null) item.commitment!,
+                        if (item.followUp != null)
+                          'Follow-up '
+                              '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
+                              ': ${item.followUp!.status.name}',
+                      ].join('\n'),
+                    ),
+                    trailing: item.followUp?.status == FollowUpStatus.completed
+                        ? const Icon(Icons.check_circle)
+                        : const Icon(Icons.edit_outlined),
                   ),
-                  title: Text(item.summary),
-                  subtitle: Text(
-                    [
-                      '${format.dateTime(item.timestamp)} · ${item.method.name}',
-                      if (item.contactName != null) item.contactName!,
-                      ...item.referenceNumbers,
-                      if (item.commitment != null) item.commitment!,
-                      if (item.followUp != null)
-                        'Follow-up '
-                            '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                            ': ${item.followUp!.status.name}',
-                    ].join('\n'),
-                  ),
-                  trailing: item.followUp?.status == FollowUpStatus.completed
-                      ? const Icon(Icons.check_circle)
-                      : const Icon(Icons.edit_outlined),
                 ),
             ],
           );

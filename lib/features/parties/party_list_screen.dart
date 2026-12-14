@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/reveal_selected.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'party_history_screen.dart';
@@ -72,24 +73,27 @@ class _PartyListScreenState extends State<PartyListScreen> {
       return ListView(
         children: [
           for (final party in snapshot.data!)
-            ListTile(
-              title: Text(party.name),
+            RevealSelected(
               selected: party.id == widget.selectedId,
-              trailing: widget.showChevron ?? widget.onSelect == null
-                  ? const Icon(Icons.chevron_right)
-                  : null,
-              onTap: () {
-                if (widget.onSelect != null) {
-                  widget.onSelect!(party);
-                  return;
-                }
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        PartyHistoryScreen(service: service, party: party),
-                  ),
-                );
-              },
+              child: ListTile(
+                title: Text(party.name),
+                selected: party.id == widget.selectedId,
+                trailing: widget.showChevron ?? widget.onSelect == null
+                    ? const Icon(Icons.chevron_right)
+                    : null,
+                onTap: () {
+                  if (widget.onSelect != null) {
+                    widget.onSelect!(party);
+                    return;
+                  }
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PartyHistoryScreen(service: service, party: party),
+                    ),
+                  );
+                },
+              ),
             ),
         ],
       );
