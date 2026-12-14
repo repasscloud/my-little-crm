@@ -13,6 +13,7 @@ import 'features/interactions/recent_interactions_list.dart';
 import 'features/parties/party_history_screen.dart';
 import 'features/parties/party_list_screen.dart';
 import 'features/search/search_screen.dart';
+import 'features/settings/settings.dart';
 
 /// Material 3 window-size breakpoints (#31).
 const compactMaxWidth = 600.0;
@@ -217,6 +218,7 @@ class _InteractionHomeState extends State<InteractionHome> {
     final compact = width < compactMaxWidth;
     final expanded = width >= expandedMinWidth;
     final transfer = LedgerTransfer(service);
+    final settings = SettingsScope.maybeOf(context);
     final content = _content(expanded);
     return Scaffold(
       appBar: AppBar(
@@ -227,10 +229,11 @@ class _InteractionHomeState extends State<InteractionHome> {
             onSelected: (value) => switch (value) {
               'export' => transfer.exportEverything(context),
               'export-pdf' => transfer.exportEverythingPdf(context),
+              'settings' => showSettingsDialog(context, settings!),
               _ => transfer.importExport(context),
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: 'export',
                 child: ListTile(
                   leading: Icon(Icons.download_outlined),
@@ -238,7 +241,7 @@ class _InteractionHomeState extends State<InteractionHome> {
                   subtitle: Text('Not encrypted'),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: 'export-pdf',
                 child: ListTile(
                   leading: Icon(Icons.picture_as_pdf_outlined),
@@ -248,7 +251,7 @@ class _InteractionHomeState extends State<InteractionHome> {
                   ),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: 'import',
                 child: ListTile(
                   leading: Icon(Icons.upload_outlined),
@@ -256,6 +259,14 @@ class _InteractionHomeState extends State<InteractionHome> {
                   subtitle: Text('Into an empty ledger only'),
                 ),
               ),
+              if (settings != null)
+                const PopupMenuItem(
+                  value: 'settings',
+                  child: ListTile(
+                    leading: Icon(Icons.settings_outlined),
+                    title: Text('Settings'),
+                  ),
+                ),
             ],
           ),
         ],
