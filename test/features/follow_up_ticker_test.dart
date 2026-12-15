@@ -204,6 +204,75 @@ void main() {
     });
   });
 
+  group('recently completed follow-ups leave after the window (#101)', () {
+    /// One follow-up completed at 09:00, then 13 days and 23 hours pass, an
+    /// hour before it leaves the 14-day window. No follow-up is open.
+    (CrmService, ManualClock) setUpCompleted(FakeAsync async) {
+      final clock = ManualClock(DateTime(2026, 11, 1, 9));
+      final service = CrmService.inMemory(clock: clock);
+      _add(service, 'Call back', DateTime(2026, 11, 1));
+      async.flushMicrotasks();
+      service.outstandingFollowUps().then(
+        (items) => service.completeFollowUp(items.single.id),
+      );
+      async.flushMicrotasks();
+      clock.advance(const Duration(days: 13, hours: 23));
+      return (service, clock);
+    }
+
+    List<String> completed(FollowUpTicker ticker) => [
+      for (final i in ticker.snapshot!.data.completed) i.summary,
+    ];
+
+    test('while the app stays open', () {
+      fakeAsync((async) {
+        final (service, clock) = setUpCompleted(async);
+        final ticker = FollowUpTicker.forService(service);
+        async.flushMicrotasks();
+        expect(completed(ticker), ['Call back']);
+        // No open follow-up, so only the expiry arms the timer.
+        expect(async.pendingTimers, hasLength(1));
+
+        _pass(async, clock, const Duration(minutes: 59));
+        expect(completed(ticker), ['Call back']);
+        _pass(async, clock, const Duration(minutes: 1, milliseconds: 1));
+        expect(completed(ticker), isEmpty);
+        expect(async.pendingTimers, isEmpty);
+
+        ticker.dispose();
+      });
+    });
+
+    test('on resume, when no timer ran while asleep', () {
+      fakeAsync((async) {
+        final binding = TestWidgetsFlutterBinding.instance;
+        final (service, clock) = setUpCompleted(async);
+        final ticker = FollowUpTicker.forService(service);
+        async.flushMicrotasks();
+        expect(completed(ticker), ['Call back']);
+
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          binding.handleAppLifecycleStateChanged(state);
+        }
+        clock.advance(const Duration(days: 2));
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          binding.handleAppLifecycleStateChanged(state);
+        }
+        expect(completed(ticker), isEmpty);
+
+        ticker.dispose();
+      });
+    });
+  });
+
   test('regroups on resume after the device slept past a deadline', () {
     fakeAsync((async) {
       final binding = TestWidgetsFlutterBinding.instance;

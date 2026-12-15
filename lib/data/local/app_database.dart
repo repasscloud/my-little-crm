@@ -307,6 +307,8 @@ class AppDatabase {
         filePath ??
         (throw UnsupportedError('An in-memory database has no file'));
     if (_database.isOpen) await _database.close();
+    // The new file's search table may use another FTS dialect (#115).
+    _fts4 = null;
     await swap();
     _database = await _openFile(path, useFfi: useFfi);
   }
@@ -1145,6 +1147,10 @@ class AppDatabase {
   }
 
   bool? _fts4;
+
+  /// Whether searches use the FTS4 query dialect (tests).
+  @visibleForTesting
+  Future<bool> debugUsesFts4() => _usesFts4();
 
   /// Inspects the persisted virtual table once: reopening must keep its query
   /// dialect even if this device also supports another FTS module.
