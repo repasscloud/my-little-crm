@@ -3,6 +3,7 @@ import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../export/backup_restore.dart';
 import '../export/ledger_transfer.dart';
 import '../follow_ups/follow_up_ticker.dart';
 import '../follow_ups/follow_ups_screen.dart';
@@ -372,6 +373,7 @@ class _AppShellState extends State<AppShell> {
     // does (#65). Everywhere else the bars stay as they were.
     final column = compact && SideTabBar.show(context);
     final transfer = LedgerTransfer(service);
+    final backup = BackupRestore(service);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
     void add() => editInteraction(context, service);
@@ -406,6 +408,18 @@ class _AppShellState extends State<AppShell> {
                   systemImage: 'square.and.arrow.up',
                   onSelected: () => transfer.importExport(context),
                 ),
+                DuoMenuItem(
+                  title: 'Back up… (whole ledger, not encrypted)',
+                  icon: const Icon(Icons.backup_outlined),
+                  systemImage: 'externaldrive',
+                  onSelected: () => backup.backUp(context),
+                ),
+                DuoMenuItem(
+                  title: 'Restore from backup… (replaces this ledger)',
+                  icon: const Icon(Icons.settings_backup_restore),
+                  systemImage: 'arrow.counterclockwise',
+                  onSelected: () => backup.restore(context),
+                ),
               ],
             )
           : AppBar(
@@ -416,6 +430,8 @@ class _AppShellState extends State<AppShell> {
                   onSelected: (value) => switch (value) {
                     'export' => transfer.exportEverything(context),
                     'export-pdf' => transfer.exportEverythingPdf(context),
+                    'backup' => backup.backUp(context),
+                    'restore' => backup.restore(context),
                     _ => transfer.importExport(context),
                   },
                   itemBuilder: (_) => const [
@@ -443,6 +459,22 @@ class _AppShellState extends State<AppShell> {
                         leading: Icon(Icons.upload_outlined),
                         title: Text('Import an export'),
                         subtitle: Text('Into an empty ledger only'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'backup',
+                      child: ListTile(
+                        leading: Icon(Icons.backup_outlined),
+                        title: Text('Back up…'),
+                        subtitle: Text('Whole ledger · not encrypted'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'restore',
+                      child: ListTile(
+                        leading: Icon(Icons.settings_backup_restore),
+                        title: Text('Restore from backup…'),
+                        subtitle: Text('Replaces this ledger'),
                       ),
                     ),
                   ],

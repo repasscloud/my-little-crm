@@ -8,10 +8,18 @@ import 'database_opener_io.dart'
 
 /// Versioned SQLite store with Dart-normalized Unicode search values.
 class AppDatabase {
-  AppDatabase._(this._database);
+  AppDatabase._(this._database, {this.filePath, this.useFfi = false});
 
   static const schemaVersion = 4;
-  final Database _database;
+
+  /// Replaced only by [replaceFile] (backup restore, #44).
+  Database _database;
+
+  /// The database file, or null for an in-memory database.
+  final String? filePath;
+
+  /// Whether the file is opened through sqflite_common_ffi.
+  final bool useFfi;
 
   /// Opens the persistent database (native platforms only; the web build is
   /// in-memory only and throws [UnsupportedError]).
@@ -26,27 +34,282 @@ class AppDatabase {
     bool useFfi = false,
     @visibleForTesting
     Future<void> Function(String from, String to)? writeBackup,
+    bool upgradeBackup = true,
   }) async {
-    final database = await platform.openFileDatabase(
+    final database = await _openFile(
       path,
-      fileName: fileName,
       useFfi: useFfi,
       writeBackup: writeBackup,
-      options: OpenDatabaseOptions(
-        version: schemaVersion,
-        onConfigure: (db) async {
-          await db.execute('PRAGMA foreign_keys = ON');
-          await db.execute('PRAGMA recursive_triggers = ON');
-        },
-        onCreate: (db, version) => _createSchema(db),
-        onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) await _addUnicodeSearchColumns(db);
-          if (oldVersion < 3) await _normalizeTimestamps(db);
-          if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
-        },
-      ),
+      upgradeBackup: upgradeBackup,
     );
-    return AppDatabase._(database);
+    return AppDatabase._(database, filePath: database.path, useFfi: useFfi);
+  }
+
+  static Future<Database> _openFile(
+    String? path, {
+    required bool useFfi,
+    Future<void> Function(String from, String to)? writeBackup,
+    bool upgradeBackup = true,
+  }) => platform.openFileDatabase(
+    path,
+    fileName: fileName,
+    useFfi: useFfi,
+    writeBackup: writeBackup,
+    upgradeBackup: upgradeBackup,
+    options: OpenDatabaseOptions(
+      version: schemaVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.execute('PRAGMA recursive_triggers = ON');
+      },
+      onCreate: (db, version) => _createSchema(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _addUnicodeSearchColumns(db);
+        if (oldVersion < 3) await _normalizeTimestamps(db);
+        if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
+      },
+    ),
+  );
+
+  /// Writes a consistent, self-contained copy of the whole database to the
+  /// new file [target]: `VACUUM INTO`, or on SQLite before 3.27 a copy taken
+  /// under an exclusive lock (see `snapshotInto`, #44, #116).
+  Future<void> snapshotInto(String target) => platform.snapshotInto(
+    _database,
+    target,
+    useFfi: useFfi,
+    vacuumInto: !debugNoVacuumInto,
+  );
+
+  /// Test-only: behave like SQLite before 3.27, which has no `VACUUM INTO`.
+  @visibleForTesting
+  bool debugNoVacuumInto = false;
+
+  /// Throws a [StateError] unless SQLite's integrity and foreign-key checks
+  /// both pass.
+  Future<void> checkIntegrity() async {
+    final integrity = await _database.rawQuery('PRAGMA integrity_check');
+    if (integrity.length != 1 || integrity.single.values.single != 'ok') {
+      throw StateError('The database failed its integrity check');
+    }
+    if ((await _database.rawQuery('PRAGMA foreign_key_check')).isNotEmpty) {
+      throw StateError('The database has records with missing links');
+    }
+  }
+
+  /// The derived full-text search table and the triggers that keep it in
+  /// step with `interactions`: FTS5 where SQLite has it, otherwise FTS4.
+  static Future<void> _createSearch(DatabaseExecutor database) async {
+    try {
+      await database.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts5(id UNINDEXED, summary)',
+      );
+    } on DatabaseException {
+      await database.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts4(id, summary)',
+      );
+    }
+    await database.execute(
+      'CREATE TRIGGER interaction_search_insert AFTER INSERT ON interactions BEGIN INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
+    );
+    await database.execute(
+      'CREATE TRIGGER interaction_search_delete AFTER DELETE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; END',
+    );
+    await database.execute(
+      'CREATE TRIGGER interaction_search_update AFTER UPDATE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
+    );
+  }
+
+  /// Rebuilds the database file at [path] when this SQLite cannot load its
+  /// search table, for example an FTS5 table restored on a device whose
+  /// SQLite has only FTS4 (#44). Returns whether it was rebuilt.
+  ///
+  /// Only for a restore candidate, never the live file. A virtual table whose
+  /// module is missing can't be dropped or renamed, and the platforms'
+  /// SQLite builds refuse `writable_schema` edits, so the records are copied
+  /// instead, column for column, into a new file created by the app's own
+  /// schema code (FTS5, else FTS4). The new file's triggers refill the search
+  /// table, which is derived from `interactions`. IDs, dates and every
+  /// column the schema knows are kept as they were.
+  static Future<bool> rebuildUnloadableSearch(
+    String path, {
+    required bool useFfi,
+  }) async {
+    final raw = await platform
+        .fileDatabaseFactory(useFfi: useFfi)
+        .openDatabase(
+          path,
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+    try {
+      try {
+        await raw.rawQuery('SELECT 1 FROM interaction_search LIMIT 1');
+        return false;
+      } on DatabaseException catch (error) {
+        if (!error.toString().contains('no such module')) return false;
+      }
+      // Without them an older schema can be upgraded: no migration touches
+      // the search table itself.
+      for (final trigger in [
+        'interaction_search_insert',
+        'interaction_search_delete',
+        'interaction_search_update',
+      ]) {
+        await raw.execute('DROP TRIGGER IF EXISTS $trigger');
+      }
+    } finally {
+      await raw.close();
+    }
+    final old = await _openFile(path, useFfi: useFfi, upgradeBackup: false);
+    await old.close();
+
+    final rebuilt = '$path.rebuilt';
+    platform.deleteDatabaseFiles(rebuilt);
+    final fresh = await _openFile(
+      rebuilt,
+      useFfi: useFfi,
+      upgradeBackup: false,
+    );
+    try {
+      await fresh.execute('ATTACH DATABASE ? AS old', [path]);
+      await fresh.transaction((transaction) async {
+        for (final table in [
+          'parties',
+          'interactions',
+          'interaction_references',
+        ]) {
+          final columns = [
+            for (final column in await transaction.rawQuery(
+              'PRAGMA main.table_info($table)',
+            ))
+              '"${column['name']}"',
+          ].join(', ');
+          await transaction.execute(
+            'INSERT INTO main.$table ($columns) SELECT $columns FROM old.$table',
+          );
+        }
+      });
+      await fresh.execute('DETACH DATABASE old');
+    } catch (_) {
+      await fresh.close();
+      platform.deleteDatabaseFiles(rebuilt);
+      rethrow;
+    }
+    await fresh.close();
+    platform.deleteDatabaseFiles(path);
+    platform.renameDatabaseFile(rebuilt, path);
+    return true;
+  }
+
+  /// Throws a [StateError] unless this database has every table, column,
+  /// index, trigger and the search table that a newly created database at
+  /// [schemaVersion] has. Extra objects are allowed, and the search table may
+  /// be FTS5 or FTS4. Used before a restore replaces the live ledger (#44).
+  Future<void> checkSchema() async {
+    final canonical = await inMemory();
+    try {
+      final expected = await _schemaObjects(canonical._database);
+      final actual = await _schemaObjects(_database);
+      for (final MapEntry(key: object, value: columns) in expected.entries) {
+        final found = actual[object];
+        if (found == null) {
+          throw StateError('The database has no $object');
+        }
+        final missing = columns.difference(found);
+        if (missing.isNotEmpty) {
+          throw StateError('$object has no ${missing.join(', ')}');
+        }
+      }
+    } finally {
+      await canonical.close();
+    }
+  }
+
+  /// Schema objects by `type name`, with each table's column names. SQLite's
+  /// own objects and the search table's FTS shadow tables (which differ
+  /// between FTS5 and FTS4) are left out.
+  static Future<Map<String, Set<String>>> _schemaObjects(Database db) async {
+    final objects = <String, Set<String>>{};
+    for (final row in await db.rawQuery(
+      'SELECT type, name FROM sqlite_master',
+    )) {
+      final type = row['type']! as String;
+      final name = row['name']! as String;
+      if (name.startsWith('sqlite_')) continue;
+      if (type == 'table' && name.startsWith('interaction_search_')) continue;
+      objects['$type $name'] = type == 'table'
+          ? {
+              for (final column in await db.rawQuery(
+                'PRAGMA table_info("${name.replaceAll('"', '""')}")',
+              ))
+                column['name']! as String,
+            }
+          : const {};
+    }
+    return objects;
+  }
+
+  /// Saves, finds, changes and deletes a synthetic interaction through the
+  /// app's own write path, inside a transaction that is always rolled back.
+  /// Throws if any step fails, for example a trigger that names a missing
+  /// table (#44).
+  Future<void> checkWritable() async {
+    const id = 'restore-write-check-6f1d0b8e';
+    final now = DateTime.utc(2000);
+    try {
+      await _database.transaction((transaction) async {
+        await _insertParty(
+          Party(id: id, name: '$id party', createdAt: now),
+          transaction,
+        );
+        final item = await _insertInteraction(
+          transaction,
+          Interaction(
+            id: id,
+            partyId: id,
+            summary: 'zqxwritecheck',
+            timestamp: now,
+            createdAt: now,
+            contactName: 'Check',
+            referenceNumbers: const ['ZQX-CHECK'],
+            followUp: FollowUp(dueAt: now),
+          ),
+        );
+        await _update(transaction, item.copyWith(summary: 'zqxchanged'));
+        final found = await transaction.rawQuery(
+          'SELECT id FROM interaction_search WHERE interaction_search MATCH ?',
+          ['zqxchanged'],
+        );
+        if (found.length != 1) {
+          throw StateError('The search index does not follow changes');
+        }
+        await transaction.delete(
+          'interactions',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await transaction.delete('parties', where: 'id = ?', whereArgs: [id]);
+        throw const _RollBack();
+      });
+    } on _RollBack {
+      return;
+    }
+  }
+
+  /// Closes the connection, runs [swap] (which replaces the file at
+  /// [filePath]), then reopens the file, upgrading it if needed. Repositories
+  /// keep working on the new connection (#44). If reopening fails the
+  /// connection stays closed and the error is rethrown; the caller restores
+  /// a kept copy with another [replaceFile].
+  Future<void> replaceFile(Future<void> Function() swap) async {
+    final path =
+        filePath ??
+        (throw UnsupportedError('An in-memory database has no file'));
+    if (_database.isOpen) await _database.close();
+    // The new file's search table may use another FTS dialect (#115).
+    _fts4 = null;
+    await swap();
+    _database = await _openFile(path, useFfi: useFfi);
   }
 
   /// The live database's file name. Changing it (or its directory, see
@@ -87,24 +350,7 @@ class AppDatabase {
       summary TEXT NOT NULL, timestamp TEXT NOT NULL, created_at TEXT NOT NULL,
       method TEXT NOT NULL, contact_name TEXT, commitment TEXT,
       follow_up_due_at TEXT, follow_up_status TEXT)''');
-    try {
-      await database.execute(
-        'CREATE VIRTUAL TABLE interaction_search USING fts5(id UNINDEXED, summary)',
-      );
-    } on DatabaseException {
-      await database.execute(
-        'CREATE VIRTUAL TABLE interaction_search USING fts4(id, summary)',
-      );
-    }
-    await database.execute(
-      'CREATE TRIGGER interaction_search_insert AFTER INSERT ON interactions BEGIN INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
-    );
-    await database.execute(
-      'CREATE TRIGGER interaction_search_delete AFTER DELETE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; END',
-    );
-    await database.execute(
-      'CREATE TRIGGER interaction_search_update AFTER UPDATE ON interactions BEGIN DELETE FROM interaction_search WHERE id = old.id; INSERT INTO interaction_search(id, summary) VALUES(new.id, new.summary); END',
-    );
+    await _createSearch(database);
     await database.execute(
       'CREATE TABLE interaction_references (interaction_id TEXT NOT NULL REFERENCES interactions(id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (interaction_id, value))',
     );
@@ -851,6 +1097,10 @@ class AppDatabase {
 
   bool? _fts4;
 
+  /// Whether searches use the FTS4 query dialect (tests).
+  @visibleForTesting
+  Future<bool> debugUsesFts4() => _usesFts4();
+
   /// Inspects the persisted virtual table once: reopening must keep its query
   /// dialect even if this device also supports another FTS module.
   Future<bool> _usesFts4() async =>
@@ -950,4 +1200,9 @@ class AppDatabase {
   bool get debugIsOpen => _database.isOpen;
 
   Future<void> close() => _database.close();
+}
+
+/// Thrown to roll back [AppDatabase.checkWritable]'s transaction.
+class _RollBack implements Exception {
+  const _RollBack();
 }

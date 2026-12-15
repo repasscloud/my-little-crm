@@ -211,8 +211,10 @@ crm.sqlite.pre-v<old version>-<UTC yyyyMMddTHHmmssSSS>Z.bak
 - **The backup is one self-contained SQLite file.** It is written with
   `VACUUM INTO`, so it includes anything still in a `crm.sqlite-wal` file.
   There are never `.bak-wal` or `.bak-shm` files to keep with it. On SQLite
-  older than 3.27 (Android 7–10) the WAL is folded into `crm.sqlite` with a
-  checkpoint and the file is copied instead. The result is still one file.
+  older than 3.27 (Android 7–10), `crm.sqlite` and its WAL are copied with
+  no connection open, and the copied WAL is folded into the copy, which must
+  pass `integrity_check`. `crm.sqlite` itself is not written to, and the
+  result is still one file.
 - **No write is in progress.** The version check and `VACUUM INTO` run on a
   short read-only connection, which is closed before the upgrade opens the
   file for writing.

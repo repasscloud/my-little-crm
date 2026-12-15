@@ -24,11 +24,17 @@ follows the `sqlite3` version in `pubspec.lock`).
 | `iphone_duo` | iPhone Duo status bar column: side tabs, toolbar and Back on the closed outer display (#65); see `docs/IPHONE-DUO.md`. iOS-only plugin, a no-op elsewhere |
 | `sqflite_common` | The shared sqflite API the app and the factories use |
 | `sqflite_common_ffi_web` | SQLite in the browser for the Wasm web demo (`docs/WEB-DEMO.md`) |
+| `archive` | The ZIP container of `.crmbackup` files (docs/BACKUP-RESTORE.md); already locked through `pdf` and `image` |
+| `crypto` | SHA-256 of the backup's database snapshot; already locked through `uuid`, `pdf` and `sqlite3` |
 
 Removed in v1.1.1, because none of them was used: `flutter_riverpod`
 (its only use was an empty `ProviderScope`), `go_router` (never imported;
 the app uses `Navigator`) and `cupertino_icons` (no `CupertinoIcons` usage).
 Re-add one only together with code that uses it.
+
+`archive` and `crypto` became direct in #44. Both were already in
+`pubspec.lock` as transitive dependencies, so adding them changed no
+locked version and added no new package.
 
 ## Held back on purpose
 

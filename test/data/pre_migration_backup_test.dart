@@ -247,9 +247,9 @@ void main() {
         now: DateTime.utc(2026, 12, 15, 1, 2, 3, 4),
         vacuumInto: vacuumInto,
       );
-      // VACUUM INTO only reads: the live WAL is left as it was. The fallback
-      // folds it into the main file first.
-      expect(File('$path-wal').lengthSync() > 0, vacuumInto);
+      // Neither path writes to the live file: the live WAL is left as it
+      // was. The fallback folds a copy of it into the backup instead.
+      expect(File('$path-wal').lengthSync() > 0, isTrue);
       await holder.close();
       expect(backup, '$path.pre-v1-20261215T010203004Z.bak');
       for (final suffix in ['-wal', '-shm', '-journal']) {
