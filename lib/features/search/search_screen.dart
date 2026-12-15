@@ -22,8 +22,13 @@ class SearchScreen extends StatefulWidget {
     this.controller,
     this.pageSize = 50,
     this.debounce = const Duration(milliseconds: 250),
+    this.focusNode,
   });
   final CrmService service;
+
+  /// The search box's focus, owned by the caller (the shell focuses it for
+  /// Command/Control+F, #71).
+  final FocusNode? focusNode;
 
   /// The query text, owned by the caller so it outlives this screen (the home
   /// shell keeps it across layout and destination changes, #64).
@@ -64,7 +69,10 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     // Re-run the query after any edit, move, delete or undo.
     widget.service.revision.addListener(_refresh);
-    final initial = _controller.text;
+    // Typing and the caller's own edits (Escape clears it, #71) both arrive
+    // through the controller.
+    _controller.addListener(_onControllerText);
+    final initial = _text = _controller.text;
     if (initial.trim().isNotEmpty) {
       _status = _Status.loading;
       _run(initial, ++_generation);
@@ -75,8 +83,19 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _debounce?.cancel();
     widget.service.revision.removeListener(_refresh);
+    _controller.removeListener(_onControllerText);
     _ownController?.dispose();
     super.dispose();
+  }
+
+  /// The text last seen, so selection-only changes are ignored.
+  String _text = '';
+
+  void _onControllerText() {
+    final text = _controller.text;
+    if (text == _text) return;
+    _text = text;
+    _onChanged(text);
   }
 
   void _onChanged(String value) {
@@ -184,8 +203,8 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.all(16),
         child: TextField(
           controller: _controller,
+          focusNode: widget.focusNode,
           autofocus: true,
-          onChanged: _onChanged,
           decoration: const InputDecoration(
             labelText: 'Search conversations',
             prefixIcon: Icon(Icons.search),

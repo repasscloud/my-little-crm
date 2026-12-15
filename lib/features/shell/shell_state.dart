@@ -20,6 +20,9 @@ class ShellState extends ChangeNotifier {
   /// The search box text; the search screen is handed this controller.
   final searchQuery = TextEditingController();
 
+  /// The search box's focus, so Command/Control+F can focus it (#71).
+  final searchFocus = FocusNode(debugLabel: 'search');
+
   /// Scroll offsets of the lists, kept across layout and destination changes
   /// (lists are keyed with [PageStorageKey]s).
   final bucket = PageStorageBucket();
@@ -169,6 +172,7 @@ class ShellState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     searchQuery.dispose();
+    searchFocus.dispose();
     super.dispose();
   }
 }

@@ -131,9 +131,13 @@ class ListDetailPanes extends StatelessWidget {
           );
       return Row(
         children: [
-          SizedBox(width: split.listWidth, child: list),
+          // Tab goes through the list's rows before the detail (#71).
+          SizedBox(
+            width: split.listWidth,
+            child: FocusTraversalGroup(child: list),
+          ),
           VerticalDivider(width: split.gap),
-          Expanded(child: detail),
+          Expanded(child: FocusTraversalGroup(child: detail)),
         ],
       );
     },
