@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/date_format.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/models.dart';
 import '../../domain/crm_service.dart';
@@ -531,8 +532,55 @@ class _InteractionEditorState extends State<InteractionEditor> {
     );
   }
 
+  Widget _methodField() => DropdownButtonFormField<CommunicationMethod>(
+    initialValue: method,
+    isExpanded: true,
+    decoration: const InputDecoration(labelText: 'Method'),
+    items: [
+      for (final value in CommunicationMethod.values)
+        DropdownMenuItem(
+          value: value,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(value.icon, size: 20),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(value.label, overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+        ),
+    ],
+    onChanged: (v) => setState(() {
+      method = v!;
+    }),
+  );
+
+  Widget _contactField() => TextFormField(
+    controller: contact,
+    decoration: const InputDecoration(labelText: 'Contact name (optional)'),
+  );
+
+  Widget _saveButton() => FilledButton(
+    onPressed: saving ? null : save,
+    child: const Text('Save interaction'),
+  );
+
+  Widget _deleteButton(BuildContext context) => TextButton.icon(
+    onPressed: saving ? null : _delete,
+    icon: const Icon(Icons.delete_outline),
+    label: const Text('Delete interaction'),
+    style: TextButton.styleFrom(
+      foregroundColor: Theme.of(context).colorScheme.error,
+    ),
+  );
+
   Widget _form(BuildContext context, AppDateFormat format) {
     final now = widget.service.clock.now().toLocal();
+    // A dialog keeps Save and Delete in view below the scrolling fields.
+    // With the keyboard up, the keyboard bar has Save instead.
+    final pinActions = widget.inDialog && !widget.keyboardUp;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         24,
@@ -567,6 +615,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                           : 'Edit interaction',
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
+                    const SizedBox(height: AppSpace.l),
                     RawAutocomplete<Party>(
                       textEditingController: party,
                       focusNode: _partyFocus,
@@ -622,6 +671,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                             ),
                           ),
                     ),
+                    const SizedBox(height: AppSpace.l),
                     TextFormField(
                       key: const Key('summary'),
                       controller: summary,
@@ -634,89 +684,86 @@ class _InteractionEditorState extends State<InteractionEditor> {
                           ? 'Enter a discussion summary'
                           : null,
                     ),
-                    DropdownButtonFormField<CommunicationMethod>(
-                      initialValue: method,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Method'),
-                      items: [
-                        for (final value in CommunicationMethod.values)
-                          DropdownMenuItem(
-                            value: value,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(value.icon, size: 20),
-                                const SizedBox(width: 12),
-                                Flexible(
-                                  child: Text(
-                                    value.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() {
-                        method = v!;
-                      }),
-                    ),
-                    TextFormField(
-                      controller: contact,
-                      decoration: const InputDecoration(
-                        labelText: 'Contact name (optional)',
-                      ),
-                    ),
+                    const SizedBox(height: AppSpace.l),
+                    // Side by side in a dialog, so the form fits more windows
+                    // without scrolling; stacked for large text.
+                    if (widget.inDialog &&
+                        MediaQuery.textScalerOf(context).scale(1) <= 1.3)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _methodField()),
+                          const SizedBox(width: AppSpace.l),
+                          Expanded(child: _contactField()),
+                        ],
+                      )
+                    else ...[
+                      _methodField(),
+                      const SizedBox(height: AppSpace.l),
+                      _contactField(),
+                    ],
+                    const SizedBox(height: AppSpace.l),
                     TextFormField(
                       controller: references,
                       decoration: const InputDecoration(
                         labelText: 'Reference numbers (comma separated)',
                       ),
                     ),
+                    const SizedBox(height: AppSpace.l),
                     TextFormField(
                       controller: commitment,
                       decoration: const InputDecoration(
                         labelText: 'Agreement or promise (optional)',
                       ),
                     ),
-                    TextButton(
-                      onPressed: () async {
-                        final value = await date(timestamp);
-                        if (value != null && context.mounted) {
-                          final time = await showTimePicker(
-                            context: context,
-                            initialTime: TimeOfDay.fromDateTime(timestamp),
-                          );
-                          if (!mounted) return;
-                          // Cancelling the time keeps the new day at the old
-                          // time, rather than dropping the day (#89).
-                          final at = time ?? TimeOfDay.fromDateTime(timestamp);
-                          setState(() {
-                            timestamp = DateTime(
-                              value.year,
-                              value.month,
-                              value.day,
-                              at.hour,
-                              at.minute,
-                            );
-                          });
-                        }
-                      },
-                      child: Text('Occurred: ${format.dateTime(timestamp)}'),
+                    const SizedBox(height: AppSpace.s),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpace.s,
+                      children: [
+                        TextButton(
+                          onPressed: () async {
+                            final value = await date(timestamp);
+                            if (value != null && context.mounted) {
+                              final time = await showTimePicker(
+                                context: context,
+                                initialTime: TimeOfDay.fromDateTime(timestamp),
+                              );
+                              if (!mounted) return;
+                              // Cancelling the time keeps the new day at the old
+                              // time, rather than dropping the day (#89).
+                              final at =
+                                  time ?? TimeOfDay.fromDateTime(timestamp);
+                              setState(() {
+                                timestamp = DateTime(
+                                  value.year,
+                                  value.month,
+                                  value.day,
+                                  at.hour,
+                                  at.minute,
+                                );
+                              });
+                            }
+                          },
+                          child: Text(
+                            'Occurred: ${format.dateTime(timestamp)}',
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _pickFollowUpDate,
+                          child: Text(
+                            due == null
+                                ? 'Add follow-up date'
+                                : 'Follow-up: ${dueHasTime ? format.dateTime(due!) : format.date(due!)}',
+                          ),
+                        ),
+                      ],
                     ),
                     if (timestamp.isAfter(now))
                       const _Hint(
                         key: Key('future-date-hint'),
                         'This date is in the future. You can still save it.',
                       ),
-                    TextButton(
-                      onPressed: _pickFollowUpDate,
-                      child: Text(
-                        due == null
-                            ? 'Add follow-up date'
-                            : 'Follow-up: ${dueHasTime ? format.dateTime(due!) : format.date(due!)}',
-                      ),
-                    ),
                     if (due != null)
                       Wrap(
                         alignment: WrapAlignment.center,
@@ -768,26 +815,42 @@ class _InteractionEditorState extends State<InteractionEditor> {
                       const Text(
                         'This follow-up is completed. Choose a date to reopen it.',
                       ),
-                    if (error != null) ErrorText(error!),
-                    FilledButton(
-                      onPressed: saving ? null : save,
-                      child: const Text('Save interaction'),
-                    ),
-                    if (widget.existing != null) ...[
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: saving ? null : _delete,
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Delete interaction'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
+                    if (!pinActions) ...[
+                      if (error != null) ErrorText(error!),
+                      const SizedBox(height: AppSpace.s),
+                      _saveButton(),
+                      if (widget.existing != null) ...[
+                        const SizedBox(height: AppSpace.s),
+                        _deleteButton(context),
+                      ],
                     ],
                   ],
                 ),
               ),
             ),
+            if (pinActions)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.l),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (error != null) ErrorText(error!),
+                    OverflowBar(
+                      alignment: widget.existing == null
+                          ? MainAxisAlignment.end
+                          : MainAxisAlignment.spaceBetween,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      spacing: AppSpace.s,
+                      overflowSpacing: AppSpace.s,
+                      children: [
+                        if (widget.existing != null) _deleteButton(context),
+                        _saveButton(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             // Above an on-screen keyboard, which hides the form's own Save
             // (#67). Not with a hardware keyboard: nothing is hidden then.
             if (widget.keyboardUp)
