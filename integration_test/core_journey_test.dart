@@ -73,6 +73,31 @@ void main() {
       (await service.searchInteractions('éNERGIE')).single.id,
       accented.id,
     );
+
+    // Keyset pages through FTS4 matches that tie on rank and time (#69).
+    final tie = DateTime.utc(2026, 11, 12);
+    await db.saveInteractions([
+      for (final id in ['tie-3', 'tie-1', 'tie-4', 'tie-0', 'tie-2'])
+        Interaction(
+          id: id,
+          partyId: record.partyId,
+          summary: 'Quarterly review $id',
+          timestamp: tie,
+          createdAt: tie,
+        ),
+    ]);
+    final paged = <String>[];
+    SearchCursor? after;
+    do {
+      final page = await service.searchPage(
+        'quart rev',
+        limit: 2,
+        after: after,
+      );
+      paged.addAll(page.map((e) => e.interaction.id));
+      after = page.length < 2 ? null : SearchCursor.after(page.last);
+    } while (after != null);
+    expect(paged, ['tie-0', 'tie-1', 'tie-2', 'tie-3', 'tie-4']);
   }, skip: Platform.isWindows || Platform.isLinux);
 
   testWidgets(
@@ -128,8 +153,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Premium disputed: BS-841902.'), findsOneWidget);
       await tester.tap(find.byTooltip('Complete follow-up'));
-      await tester.pumpAndSettle();
-      expect(find.text('Premium disputed: BS-841902.'), findsNothing);
+      // The list keeps showing its previous rows while it reloads, with no
+      // animation for pumpAndSettle to wait on, so wait for the reload itself
+      // (it took longer than one frame on the Android emulator, #118).
+      await pumpUntil(
+        tester,
+        () => find.text('Premium disputed: BS-841902.').evaluate().isEmpty,
+        'the completed follow-up to leave the list',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await database.close();
       database = await AppDatabase.open(path: path);
@@ -327,7 +358,20 @@ void main() {
       ),
     );
     expect(moved.id, real.id);
-    expect((await service.searchInteractions('Elsewhere')).single.id, real.id);
+    final stored = await service.getInteraction(real.id);
+    expect(
+      (await service.parties.get(stored!.partyId))?.name,
+      'Elsewhere',
+      reason: 'the move was saved',
+    );
+    final found = await service.searchInteractions('Elsewhere');
+    expect(
+      found.map((i) => i.id),
+      [real.id],
+      reason:
+          'searching the new party name; "quote" finds '
+          '${(await service.searchInteractions('quote')).length}',
+    );
 
     await service.mergeParties(source: typo.partyId, target: moved.partyId);
     expect(

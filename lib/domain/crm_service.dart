@@ -199,14 +199,77 @@ class CrmService {
 
   Future<Interaction?> getInteraction(InteractionId id) => interactions.get(id);
 
-  /// Completes an open follow-up in one write, so a concurrent edit to the
-  /// record is not overwritten by a stale copy (#74).
-  Future<void> completeFollowUp(InteractionId id) async {
-    if (await interactions.completeFollowUp(id)) _changed();
+  /// Completes the open follow-up of [id] in one conditional write, so a
+  /// concurrent edit to the record is never overwritten by a stale copy
+  /// (#74).
+  ///
+  /// When [expected] is given (the open follow-up as the caller saw it), it
+  /// refuses with [FollowUpConflict] if the follow-up has changed since
+  /// (#82). Without it, completing an already completed follow-up (or a
+  /// record without one) changes nothing, and a deleted record throws
+  /// [FollowUpConflict].
+  Future<void> completeFollowUp(InteractionId id, {FollowUp? expected}) async {
+    if (expected != null) {
+      return _setFollowUpStatus(id, expected, FollowUpStatus.completed);
+    }
+    if (await interactions.completeFollowUp(id)) {
+      _changed();
+    } else if (await interactions.get(id) == null) {
+      throw const FollowUpConflict();
+    }
   }
 
-  Future<List<Interaction>> searchInteractions(String query) =>
-      interactions.search(query);
+  /// Reopens a completed follow-up unchanged (same due date and time), for
+  /// undo and the recently completed list. Refuses with [FollowUpConflict]
+  /// like [completeFollowUp].
+  Future<void> reopenFollowUp(InteractionId id, {FollowUp? expected}) =>
+      _setFollowUpStatus(id, expected, FollowUpStatus.open);
+
+  Future<void> _setFollowUpStatus(
+    InteractionId id,
+    FollowUp? expected,
+    FollowUpStatus status,
+  ) async {
+    final from = status == FollowUpStatus.open
+        ? FollowUpStatus.completed
+        : FollowUpStatus.open;
+    final current = expected ?? (await interactions.get(id))?.followUp;
+    if (current == null || current.status != from) {
+      throw const FollowUpConflict();
+    }
+    if (!await interactions.setFollowUpStatus(
+      id,
+      expected: current,
+      status: status,
+    )) {
+      throw const FollowUpConflict();
+    }
+    _changed();
+  }
+
+  /// Completed follow-ups with the latest due dates first (at most [limit]).
+  /// There is no completion timestamp, so this stands in for "recently
+  /// completed".
+  Future<List<Interaction>> recentlyCompletedFollowUps({int limit = 20}) =>
+      interactions.completedFollowUps(limit: limit);
+
+  /// Every match, best first.
+  Future<List<Interaction>> searchInteractions(String query) async => [
+    for (final entry in await interactions.search(query, limit: null))
+      entry.interaction,
+  ];
+
+  /// One page of matches joined with their party (the search screen, #69).
+  Future<List<SearchEntry>> searchPage(
+    String query, {
+    int limit = 50,
+    SearchCursor? after,
+  }) => interactions.search(query, limit: limit, after: after);
+
+  /// The party list: each party with its interaction count and last contact,
+  /// filtered by folded name (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) =>
+      parties.summaries(filter: filter);
   Future<List<Interaction>> partyHistory(PartyId partyId) =>
       interactions.forParty(partyId);
   Future<List<Interaction>> outstandingFollowUps() =>

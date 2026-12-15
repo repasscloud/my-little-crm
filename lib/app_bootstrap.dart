@@ -30,6 +30,8 @@ class AppBootstrap extends StatefulWidget {
     this.openDatabase,
     this.seed,
     this.onReady = const [],
+    this.navigatorKey,
+    this.wrapApp,
   });
 
   /// The demo: an in-memory database seeded with sample records (#30).
@@ -45,6 +47,13 @@ class AppBootstrap extends StatefulWidget {
 
   /// Runs in order after [seed], before the app is shown.
   final List<StartupStep> onReady;
+
+  /// The app's navigator, for opening records from outside the widget tree
+  /// (a tapped reminder).
+  final GlobalKey<NavigatorState>? navigatorKey;
+
+  /// Wraps the ready app, for scopes that need the service (reminders).
+  final Widget Function(CrmService service, Widget app)? wrapApp;
 
   /// The demo (and every web build) never touches the real ledger file.
   static Future<AppDatabase> openLedger({required bool demo}) =>
@@ -133,7 +142,12 @@ class _AppBootstrapState extends State<AppBootstrap> {
   Widget build(BuildContext context) {
     final service = _service;
     if (service != null) {
-      return MyLittleCrmApp(service: service, demo: widget.demo);
+      final app = MyLittleCrmApp(
+        service: service,
+        demo: widget.demo,
+        navigatorKey: widget.navigatorKey,
+      );
+      return widget.wrapApp?.call(service, app) ?? app;
     }
     return MaterialApp(
       title: 'My Little CRM',

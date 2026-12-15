@@ -25,6 +25,9 @@ class LocalPartyRepository implements PartyRepository {
   @override
   Future<List<Party>> list() => _database.allParties();
   @override
+  Future<List<PartySummary>> summaries({String filter = ''}) =>
+      _database.partySummaries(filter: filter);
+  @override
   Future<Party> restore(Party party) => _database.restoreParty(
     party.createdAt == null ? party.copyWith(createdAt: clock.now()) : party,
   );

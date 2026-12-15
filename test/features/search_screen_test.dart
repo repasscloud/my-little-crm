@@ -146,8 +146,12 @@ void main() {
 class _FailingSearchRepository extends MemoryInteractionRepository {
   bool fail = true;
   @override
-  Future<List<Interaction>> search(String query) async {
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) async {
     if (fail) throw StateError('Disk unavailable');
-    return super.search(query);
+    return super.search(query, limit: limit, after: after);
   }
 }

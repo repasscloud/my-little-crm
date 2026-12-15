@@ -419,6 +419,9 @@ class _StaleParties implements PartyRepository {
   }
 
   @override
+  Future<List<PartySummary>> summaries({String filter = ''}) =>
+      _inner.summaries(filter: filter);
+  @override
   Future<Party> findOrCreate(String name) => _inner.findOrCreate(name);
   @override
   Future<Party?> get(PartyId id) => _inner.get(id);

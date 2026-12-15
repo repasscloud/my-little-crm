@@ -11,37 +11,109 @@ import '../../core/log.dart';
 /// Windows at least this wide use a dialog instead of a bottom sheet (#31).
 const editorDialogMinWidth = 600.0;
 
+/// Opens the interaction editor: a dialog in windows at least
+/// [editorDialogMinWidth] wide, a bottom sheet in narrower ones.
+///
+/// The choice is made on every layout, not once at launch, so an open editor
+/// follows the window through a fold, rotation, Split View or resize and
+/// keeps its unsaved fields and focus (#64).
 Future<void> editInteraction(
   BuildContext context,
   CrmService service, {
   Interaction? existing,
   String? partyName,
-}) async {
-  if (MediaQuery.sizeOf(context).width >= editorDialogMinWidth) {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: InteractionEditor(
-            service: service,
-            existing: existing,
-            partyName: partyName,
-            inDialog: true,
-          ),
-        ),
-      ),
-    );
-    return;
-  }
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (_) => InteractionEditor(
+}) => Navigator.of(context).push(
+  _EditorRoute(
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    editor: (inDialog) => InteractionEditor(
       service: service,
       existing: existing,
       partyName: partyName,
+      inDialog: inDialog,
     ),
+  ),
+);
+
+/// One route that presents its editor as a dialog or as a bottom sheet,
+/// whichever suits the current width, keeping the editor's State (by a
+/// [GlobalKey]) when it switches.
+class _EditorRoute extends PopupRoute<void> {
+  _EditorRoute({required this.editor, required this.barrierLabel});
+  final Widget Function(bool inDialog) editor;
+  final _editorKey = GlobalKey(debugLabel: 'interaction editor');
+
+  @override
+  final String barrierLabel;
+
+  @override
+  Color get barrierColor => Colors.black54;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 250);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final inDialog = constraints.maxWidth >= editorDialogMinWidth;
+      final child = KeyedSubtree(key: _editorKey, child: editor(inDialog));
+      if (inDialog) {
+        return FadeTransition(
+          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+          child: SafeArea(
+            child: Dialog(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      }
+      final sides = MediaQuery.paddingOf(context);
+      return MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        // Keep the sheet out of a side inset: a landscape notch, or the
+        // iPhone Duo's status bar column (#65).
+        child: Padding(
+          padding: EdgeInsets.only(left: sides.left, right: sides.right),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: AnimatedBuilder(
+              animation: animation,
+              // Slides by the sheet's own height, so a drag tracks the finger.
+              builder: (context, sheet) => FractionalTranslation(
+                translation: Offset(0, 1 - animation.value),
+                child: sheet,
+              ),
+              child: Semantics(
+                scopesRoute: true,
+                namesRoute: true,
+                explicitChildNodes: true,
+                label: MaterialLocalizations.of(context).bottomSheetLabel,
+                child: BottomSheet(
+                  animationController: controller,
+                  onClosing: () {
+                    if (isCurrent) navigator?.pop();
+                  },
+                  builder: (_) => child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -378,7 +450,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                         children: [
                           Icon(value.icon, size: 20),
                           const SizedBox(width: 12),
-                          Text(value.name),
+                          Text(value.label),
                         ],
                       ),
                     ),

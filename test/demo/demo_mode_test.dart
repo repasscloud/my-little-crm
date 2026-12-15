@@ -150,7 +150,7 @@ void main() {
     test('main never opens the real ledger in demo mode', () {
       // main hands the flag to AppBootstrap (#72) and opens nothing itself...
       final main = File('lib/main.dart').readAsStringSync();
-      expect(main, contains('AppBootstrap(demo: isDemoMode)'));
+      expect(main, contains(RegExp(r'AppBootstrap\(\s*demo: isDemoMode,')));
       expect(main, isNot(contains('AppDatabase')));
       // ...and AppBootstrap opens the file only when not in the demo, both by
       // default and on every retry.
