@@ -180,6 +180,17 @@ new release builds (reviewed in #54).
 | Windows | `%APPDATA%\RePass Cloud Pty Ltd\My Little CRM\` (Roaming) | `CompanyName` + `ProductName` in `Runner.rc` |
 | Linux | `$XDG_DATA_HOME/com.repasscloud.mylittlecrm/` (default `~/.local/share/…`) | `APPLICATION_ID` |
 
+Local preferences (#109) live beside it in `settings.json`, a small JSON
+object written by `JsonFileSettingsStore`
+(`lib/data/local/settings_store_io.dart`). Each save writes `settings.json.tmp`
+and renames it over the old file, so an interrupted save keeps the previous
+settings. Saves run one at a time. Changes made during a save are
+coalesced into one save of the latest value. If a save fails, the Settings
+dialog says the setting lasts only until the app closes. A missing or unreadable file gives the defaults rather than an
+error, and keys an older version does not know are kept when it saves.
+Preferences are not part of the ledger, so exports and imports leave them
+alone. The demo and the web build keep them in memory only.
+
 The ID values in the right-hand column are **part of the database path**.
 Renaming one moves where the app looks, so existing users would see an
 empty ledger. A rename needs a migration that copies the old file first.
@@ -312,8 +323,14 @@ summaries can be sensitive:
 - **iOS and macOS:** what the lock screen shows follows the system's
   "Show Previews" setting, which defaults to *When Unlocked*.
 
-There is no in-app setting to hide details yet. People who want none at all
-can turn reminders off in the system settings.
+**Settings > Show details in reminders** (in the More options menu; on by
+default, #109) turns the details off. Reminders then say only "Follow-up due"
+and "Open My Little CRM to see details.". The payload still holds the
+interaction id, so a tap still opens the record. Changing the setting
+reconciles at once and reschedules every pending reminder with the new text.
+Notifications already delivered, and overdue ones still waiting for Android to
+deliver them, keep the text they were scheduled with. People who want no
+reminders at all can turn them off in the system settings.
 
 **Permissions.** The app never asks at launch. It asks once per session, the
 first time a saved follow-up needs a reminder.

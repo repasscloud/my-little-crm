@@ -13,7 +13,7 @@ follows the `sqlite3` version in `pubspec.lock`).
 | --- | --- |
 | `sqflite` | SQLite on Android, iOS and macOS (`lib/data/local/app_database.dart`) |
 | `sqflite_common_ffi` | SQLite on Windows and Linux, and in tests |
-| `path_provider` | The Application Support folder that holds the live database |
+| `path_provider` | The Application Support folder that holds the live database and `settings.json` |
 | `uuid` | Party and interaction IDs |
 | `intl` | Localized dates (`lib/core/date_format.dart`) |
 | `pdf` | Party-history and whole-ledger PDF reports |

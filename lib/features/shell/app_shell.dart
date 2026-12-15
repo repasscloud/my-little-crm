@@ -12,6 +12,7 @@ import '../interactions/recent_interactions_list.dart';
 import '../parties/party_history_screen.dart';
 import '../parties/party_list_screen.dart';
 import '../search/search_screen.dart';
+import '../settings/settings.dart';
 import 'pane_layout.dart';
 import 'shell_state.dart';
 import 'window_size.dart';
@@ -374,6 +375,7 @@ class _AppShellState extends State<AppShell> {
     final column = compact && SideTabBar.show(context);
     final transfer = LedgerTransfer(service);
     final backup = BackupRestore(service);
+    final settings = SettingsScope.maybeOf(context);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
     void add() => editInteraction(context, service);
@@ -420,6 +422,13 @@ class _AppShellState extends State<AppShell> {
                   systemImage: 'arrow.counterclockwise',
                   onSelected: () => backup.restore(context),
                 ),
+                if (settings != null)
+                  DuoMenuItem(
+                    title: 'Settings',
+                    icon: const Icon(Icons.settings_outlined),
+                    systemImage: 'gearshape',
+                    onSelected: () => showSettingsDialog(context, settings),
+                  ),
               ],
             )
           : AppBar(
@@ -432,10 +441,11 @@ class _AppShellState extends State<AppShell> {
                     'export-pdf' => transfer.exportEverythingPdf(context),
                     'backup' => backup.backUp(context),
                     'restore' => backup.restore(context),
+                    'settings' => showSettingsDialog(context, settings!),
                     _ => transfer.importExport(context),
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
                       value: 'export',
                       child: ListTile(
                         leading: Icon(Icons.download_outlined),
@@ -443,7 +453,7 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Not encrypted'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'export-pdf',
                       child: ListTile(
                         leading: Icon(Icons.picture_as_pdf_outlined),
@@ -453,7 +463,7 @@ class _AppShellState extends State<AppShell> {
                         ),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'import',
                       child: ListTile(
                         leading: Icon(Icons.upload_outlined),
@@ -461,7 +471,7 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Into an empty ledger only'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'backup',
                       child: ListTile(
                         leading: Icon(Icons.backup_outlined),
@@ -469,7 +479,7 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Whole ledger · not encrypted'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'restore',
                       child: ListTile(
                         leading: Icon(Icons.settings_backup_restore),
@@ -477,6 +487,14 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Replaces this ledger'),
                       ),
                     ),
+                    if (settings != null)
+                      const PopupMenuItem(
+                        value: 'settings',
+                        child: ListTile(
+                          leading: Icon(Icons.settings_outlined),
+                          title: Text('Settings'),
+                        ),
+                      ),
                   ],
                 ),
               ],

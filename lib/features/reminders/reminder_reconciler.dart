@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../domain/settings.dart';
 import 'reminder_scheduler.dart';
 
 /// Wall-clock time at which all-day follow-ups remind, on their due day.
@@ -34,6 +36,15 @@ const lateReminderDelay = Duration(seconds: 5);
 /// reminder it should, the reconciler checks again at least this often, so
 /// slots the platform frees by delivering are reused promptly.
 const constrainedRetryInterval = Duration(minutes: 5);
+
+/// What a reminder says when details are hidden (#109).
+const genericReminderTitle = 'Follow-up due';
+const genericReminderBody = 'Open My Little CRM to see details.';
+
+/// The payload's last part: a hash of the shown text, so any change to it
+/// (including showing or hiding details) is detected.
+String _textKey(String title, String body) =>
+    _fnv1a('$title\n$body').toRadixString(36);
 
 const _maxTitle = 60;
 const _maxBody = 120;
@@ -105,12 +116,14 @@ Map<int, ScheduledReminder> buildReminders({
   required DateTime now,
   required String timeZone,
   int Function(String interactionId) idFor = reminderIdFor,
+  bool showDetails = true,
 }) => buildReminderWindow(
   openFollowUps: openFollowUps,
   partyNames: partyNames,
   now: now,
   timeZone: timeZone,
   idFor: idFor,
+  showDetails: showDetails,
 ).reminders;
 
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
@@ -125,7 +138,9 @@ Map<int, ScheduledReminder> buildReminders({
 /// time in [timeZone], so a time-zone change reschedules them.
 ///
 /// The text is only the party name and the summary, truncated: notifications
-/// can show on a lock screen.
+/// can show on a lock screen. With [showDetails] off it is only
+/// [genericReminderTitle] and [genericReminderBody]; the payload still
+/// carries the interaction id, so a tap opens the record.
 ReminderWindow buildReminderWindow({
   required Iterable<Interaction> openFollowUps,
   required Map<PartyId, String> partyNames,
@@ -135,6 +150,7 @@ ReminderWindow buildReminderWindow({
   int limit = maxScheduledReminders,
   Set<int> reserved = const {},
   Set<String> late = const {},
+  bool showDetails = true,
 }) {
   final overdue = <String, String>{};
   final prefixes = <String, String>{};
@@ -169,9 +185,13 @@ ReminderWindow buildReminderWindow({
       }
       isLate = true;
     }
-    final title = _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle);
-    final body = _truncate(item.summary, _maxBody);
-    final text = _fnv1a('$title\n$body').toRadixString(36);
+    final title = showDetails
+        ? _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle)
+        : genericReminderTitle;
+    final body = showDetails
+        ? _truncate(item.summary, _maxBody)
+        : genericReminderBody;
+    final text = _textKey(title, body);
     // A late reminder keeps its original payload, so once scheduled it is
     // recognised as an overdue entry and kept until delivered.
     final at = isLate ? now.toUtc().add(lateReminderDelay) : fireAt;
@@ -247,10 +267,21 @@ ReminderWindow buildReminderWindow({
 /// asks for permission once per session; after that, the follow-ups screen
 /// shows a hint with a way to ask again.
 class ReminderReconciler extends ChangeNotifier {
-  ReminderReconciler({required this.service, required this.scheduler});
+  ReminderReconciler({
+    required this.service,
+    required this.scheduler,
+    this.settings,
+  });
 
   final CrmService service;
   final ReminderScheduler scheduler;
+
+  /// The preferences; a change (showing or hiding details, #109) reschedules
+  /// pending reminders with the new text. Null means the defaults.
+  final ValueListenable<AppSettings>? settings;
+
+  bool get _showDetails =>
+      (settings?.value ?? AppSettings.defaults).showReminderDetails;
 
   AppLifecycleListener? _lifecycle;
   Set<String>? _known;
@@ -294,6 +325,7 @@ class ReminderReconciler extends ChangeNotifier {
     if (_disposed) return;
     _active = true;
     service.revision.addListener(_onRevision);
+    settings?.addListener(_onSettings);
     _lifecycle = AppLifecycleListener(
       onResume: () => reconcile(refreshTimeZone: true),
     );
@@ -301,6 +333,7 @@ class ReminderReconciler extends ChangeNotifier {
   }
 
   void _onRevision() => reconcile(mayRequest: true);
+  void _onSettings() => reconcile();
 
   /// Asks for permission again (the hint's button), then reconciles.
   Future<void> requestPermission() async {
@@ -373,22 +406,35 @@ class ReminderReconciler extends ChangeNotifier {
     final parties = await service.parties.list();
     final now = service.clock.now();
     final partyNames = {for (final p in parties) p.id: p.name};
+    final showDetails = _showDetails;
     var window = buildReminderWindow(
       openFollowUps: items,
       partyNames: partyNames,
       now: now,
       timeZone: zone,
+      showDetails: showDetails,
     );
     final pending = await scheduler.pending();
     // Overdue entries still pending for open, unchanged follow-ups may not
     // have been delivered yet (Android is inexact): keep them, and shrink
     // the window so the total stays within the platform's limit.
+    //
+    // With details hidden, an overdue entry still pending with the details
+    // has not been shown yet, so it must not show them: it is replaced by a
+    // generic one that fires late (#121). The replacement matches the generic
+    // text, so it is kept from then on.
+    final generic = _textKey(genericReminderTitle, genericReminderBody);
     final overdueKept = <int>{};
     final keptPrefixes = <String>{};
+    final redacted = <String>{};
     for (final p in pending) {
       final payload = p.payload;
       final prefix = window.overdue[reminderPayloadInteraction(payload)];
       if (payload != null && prefix != null && payload.startsWith(prefix)) {
+        if (!showDetails && payload != '$prefix$generic') {
+          redacted.add(prefix);
+          continue;
+        }
         overdueKept.add(p.id);
         keptPrefixes.add(prefix);
       }
@@ -398,6 +444,7 @@ class ReminderReconciler extends ChangeNotifier {
     final late = {
       for (final prefix in window.overdue.values)
         if (_held.contains(prefix) && !keptPrefixes.contains(prefix)) prefix,
+      ...redacted.difference(keptPrefixes),
     };
     if (overdueKept.isNotEmpty || late.isNotEmpty) {
       window = buildReminderWindow(
@@ -411,6 +458,7 @@ class ReminderReconciler extends ChangeNotifier {
         ),
         reserved: overdueKept,
         late: late,
+        showDetails: showDetails,
       );
     }
     final desired = window.reminders;
@@ -493,6 +541,7 @@ class ReminderReconciler extends ChangeNotifier {
     _advance?.cancel();
     _advance = null;
     service.revision.removeListener(_onRevision);
+    settings?.removeListener(_onSettings);
     _lifecycle?.dispose();
     super.dispose();
   }
