@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../core/log.dart';
 import '../interactions/interaction_editor.dart';
 import '../reminders/reminders.dart';
 import 'follow_up_ticker.dart';
@@ -44,7 +45,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
     final open = item.followUp!;
     try {
       await service.completeFollowUp(item.id, expected: open);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _complete failed', error, stackTrace);
       _report(messenger, error, 'Could not complete follow-up.');
       return;
     }
@@ -71,7 +73,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   ) async {
     try {
       await service.reopenFollowUp(id, expected: completed);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _reopen failed', error, stackTrace);
       _report(messenger, error, 'Could not reopen follow-up.');
     }
   }

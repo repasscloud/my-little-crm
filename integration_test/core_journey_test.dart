@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:sqflite/sqflite.dart' as sqlite;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, sqfliteFfiInit;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,6 +153,66 @@ void main() {
       await directory.delete(recursive: true);
     },
   );
+
+  testWidgets('native SQLite writes a self-contained pre-upgrade backup', (
+    tester,
+  ) async {
+    final directory = await Directory.systemTemp.createTemp('crm-backup-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/crm.sqlite';
+    // An older-schema file written by the platform's SQLite (#80): the
+    // plugin on Android, iOS and macOS, FFI on Windows and Linux, as the app
+    // itself opens it (database_opener_io.dart).
+    final ffi = Platform.isWindows || Platform.isLinux;
+    if (ffi) sqfliteFfiInit();
+    final factory = ffi ? databaseFactoryFfi : sqlite.databaseFactory;
+    final old = await factory.openDatabase(path);
+    await old.execute(
+      'CREATE TABLE parties (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at TEXT NOT NULL)',
+    );
+    await old.execute('''CREATE TABLE interactions (
+      id TEXT PRIMARY KEY, party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+      summary TEXT NOT NULL, timestamp TEXT NOT NULL, created_at TEXT NOT NULL,
+      method TEXT NOT NULL, contact_name TEXT, commitment TEXT,
+      follow_up_due_at TEXT, follow_up_status TEXT)''');
+    // FTS5 where the platform has it, else FTS4 (Android), like the app.
+    try {
+      await old.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts5(id UNINDEXED, summary)',
+      );
+    } on sqlite.DatabaseException {
+      await old.execute(
+        'CREATE VIRTUAL TABLE interaction_search USING fts4(id, summary)',
+      );
+    }
+    await old.execute(
+      'CREATE TABLE interaction_references (interaction_id TEXT NOT NULL REFERENCES interactions(id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (interaction_id, value))',
+    );
+    await old.insert('parties', {
+      'id': 'acme',
+      'name': 'Acme',
+      'created_at': '2026-01-01T00:00:00.000Z',
+    });
+    await old.setVersion(1);
+    await old.close();
+
+    final db = await AppDatabase.open(path: path);
+    await db.close();
+    final backups = directory
+        .listSync()
+        .map((e) => e.uri.pathSegments.last)
+        .where((n) => n.contains('.bak'))
+        .toList();
+    expect(backups, hasLength(1));
+    expect(backups.single, matches(RegExp(r'^crm\.sqlite\.pre-v1-.*Z\.bak$')));
+    final copy = await factory.openDatabase(
+      '${directory.path}/${backups.single}',
+      options: sqlite.OpenDatabaseOptions(readOnly: true),
+    );
+    expect(await copy.getVersion(), 1);
+    expect((await copy.query('parties')).single['name'], 'Acme');
+    await copy.close();
+  });
 
   testWidgets('v1.1.0 record management keeps native search consistent', (
     tester,
