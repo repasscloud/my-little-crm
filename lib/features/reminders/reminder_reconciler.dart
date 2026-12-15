@@ -41,6 +41,11 @@ const constrainedRetryInterval = Duration(minutes: 5);
 const genericReminderTitle = 'Follow-up due';
 const genericReminderBody = 'Open My Little CRM to see details.';
 
+/// The payload's last part: a hash of the shown text, so any change to it
+/// (including showing or hiding details) is detected.
+String _textKey(String title, String body) =>
+    _fnv1a('$title\n$body').toRadixString(36);
+
 const _maxTitle = 60;
 const _maxBody = 120;
 
@@ -186,7 +191,7 @@ ReminderWindow buildReminderWindow({
     final body = showDetails
         ? _truncate(item.summary, _maxBody)
         : genericReminderBody;
-    final text = _fnv1a('$title\n$body').toRadixString(36);
+    final text = _textKey(title, body);
     // A late reminder keeps its original payload, so once scheduled it is
     // recognised as an overdue entry and kept until delivered.
     final at = isLate ? now.toUtc().add(lateReminderDelay) : fireAt;
@@ -413,12 +418,23 @@ class ReminderReconciler extends ChangeNotifier {
     // Overdue entries still pending for open, unchanged follow-ups may not
     // have been delivered yet (Android is inexact): keep them, and shrink
     // the window so the total stays within the platform's limit.
+    //
+    // With details hidden, an overdue entry still pending with the details
+    // has not been shown yet, so it must not show them: it is replaced by a
+    // generic one that fires late (#121). The replacement matches the generic
+    // text, so it is kept from then on.
+    final generic = _textKey(genericReminderTitle, genericReminderBody);
     final overdueKept = <int>{};
     final keptPrefixes = <String>{};
+    final redacted = <String>{};
     for (final p in pending) {
       final payload = p.payload;
       final prefix = window.overdue[reminderPayloadInteraction(payload)];
       if (payload != null && prefix != null && payload.startsWith(prefix)) {
+        if (!showDetails && payload != '$prefix$generic') {
+          redacted.add(prefix);
+          continue;
+        }
         overdueKept.add(p.id);
         keptPrefixes.add(prefix);
       }
@@ -428,6 +444,7 @@ class ReminderReconciler extends ChangeNotifier {
     final late = {
       for (final prefix in window.overdue.values)
         if (_held.contains(prefix) && !keptPrefixes.contains(prefix)) prefix,
+      ...redacted.difference(keptPrefixes),
     };
     if (overdueKept.isNotEmpty || late.isNotEmpty) {
       window = buildReminderWindow(

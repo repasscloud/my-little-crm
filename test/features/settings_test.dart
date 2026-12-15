@@ -145,12 +145,14 @@ void main() {
 
   group('hidden reminder details', () {
     late CrmService service;
+    late ManualClock clock;
     late FakeReminderScheduler scheduler;
     late SettingsController settings;
     late ReminderReconciler reminders;
 
     setUp(() {
-      service = CrmService.inMemory(clock: ManualClock(_now.toUtc()));
+      clock = ManualClock(_now.toUtc());
+      service = CrmService.inMemory(clock: clock);
       scheduler = FakeReminderScheduler(granted: true);
       settings = SettingsController(MemorySettingsStore());
       reminders = ReminderReconciler(
@@ -200,6 +202,40 @@ void main() {
       await _settle();
       expect(scheduler.forInteraction(id)!.payload, shown.payload);
       expect(scheduler.permissionRequests, 0);
+    });
+
+    test('hiding details also redacts a due reminder that is still pending '
+        '(#121)', () async {
+      final id = (await service.createInteraction(
+        CreateInteractionCommand(
+          partyName: 'BrightSure',
+          summary: 'Ask about the claim',
+          followUpDueAt: DateTime(2026, 11, 15, 13).toUtc(),
+          followUpHasTime: true,
+        ),
+      )).id;
+      await reminders.start();
+      expect(scheduler.forInteraction(id)!.title, 'BrightSure');
+
+      // Due, but not delivered yet (Android schedules inexactly).
+      clock.advance(const Duration(hours: 1, minutes: 5));
+      await reminders.reconcile();
+      expect(scheduler.forInteraction(id)!.title, 'BrightSure');
+
+      await settings.update(const AppSettings(showReminderDetails: false));
+      await _settle();
+      final hidden = scheduler.forInteraction(id)!;
+      expect(hidden.title, genericReminderTitle);
+      expect(hidden.body, genericReminderBody);
+      expect('${hidden.title} ${hidden.body}', isNot(contains('BrightSure')));
+      expect(hidden.fireAt, clock.now().add(lateReminderDelay));
+      expect(scheduler.scheduled, hasLength(1));
+
+      // Once redacted it is kept as it is until delivered.
+      final scheduledOnce = Map.of(scheduler.scheduled);
+      clock.advance(const Duration(seconds: 1));
+      await reminders.reconcile();
+      expect(scheduler.scheduled, scheduledOnce);
     });
 
     test('settings changes after dispose are ignored', () async {
