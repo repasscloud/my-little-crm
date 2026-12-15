@@ -96,6 +96,7 @@ void main() {
       final pages = _pageCount(
         await HistoryExportService.renderPdf(
           font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+          boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
           sections: HistoryExportService(service).ledgerSections(
             (await service.snapshot()).parties,
             (await service.snapshot()).interactions,
@@ -117,6 +118,7 @@ void main() {
 
     final bytes = await HistoryExportService.renderPdf(
       font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+      boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
       sections: [section],
       generatedAt: '2026-11-16T00:00:00.000Z',
       contents: false,
@@ -184,6 +186,7 @@ void main() {
       await expectLater(
         HistoryExportService.renderPdf(
           font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+          boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
           sections: sections,
           generatedAt: '2026-11-16T00:00:00.000Z',
           contents: true,
