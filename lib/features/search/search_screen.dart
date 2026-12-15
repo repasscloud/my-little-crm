@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
@@ -41,7 +43,7 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class _SearchScreenState extends State<SearchScreen> with L10nState {
   TextEditingController? _ownController;
   TextEditingController get _controller =>
       widget.controller ?? (_ownController ??= TextEditingController());
@@ -205,8 +207,8 @@ class _SearchScreenState extends State<SearchScreen> {
           controller: _controller,
           focusNode: widget.focusNode,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Search conversations',
+          decoration: InputDecoration(
+            labelText: l10n.searchField,
             prefixIcon: Icon(Icons.search),
             border: OutlineInputBorder(),
           ),
@@ -214,7 +216,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       // Refining a query keeps the previous rows until the new ones arrive.
       if (_status == _Status.loading && _entries.isNotEmpty)
-        const LinearProgressIndicator(semanticsLabel: 'Searching'),
+        LinearProgressIndicator(semanticsLabel: l10n.searching),
       Expanded(child: _body(context)),
     ],
   );
@@ -222,18 +224,18 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _body(BuildContext context) {
     switch (_status) {
       case _Status.initial:
-        return const EmptyView(
+        return EmptyView(
           icon: Icons.manage_search,
-          title: 'Search your records',
-          message: 'Search by party, contact, summary or reference number.',
+          title: l10n.searchTitle,
+          message: l10n.searchBody,
         );
       case _Status.cleared:
         return Semantics(
           liveRegion: true,
-          child: const EmptyView(
+          child: EmptyView(
             icon: Icons.manage_search,
-            title: 'Search your records',
-            message: 'Search cleared. Type to search again.',
+            title: l10n.searchTitle,
+            message: l10n.searchCleared,
           ),
         );
       case _Status.noMatches:
@@ -241,19 +243,14 @@ class _SearchScreenState extends State<SearchScreen> {
           liveRegion: true,
           child: EmptyView(
             icon: Icons.search_off,
-            title: 'No matches',
-            message:
-                'Nothing matches "${_query.trim()}". Check the spelling or '
-                'try fewer words.',
+            title: l10n.noMatches,
+            message: l10n.noMatchesBody(_query.trim()),
           ),
         );
       case _Status.error:
-        return ErrorView(
-          message: 'Could not search. Please try again.',
-          onRetry: _retry,
-        );
+        return ErrorView(message: l10n.searchFailed, onRetry: _retry);
       case _Status.loading when _entries.isEmpty:
-        return const _Message(progress: true, text: 'Searching…');
+        return _Message(progress: true, text: '${l10n.searching}…');
       case _Status.loading:
       case _Status.results:
         return _results(context);
@@ -306,19 +303,19 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _moreRow() {
     if (_loadMoreFailed) {
       return _Message(
-        text: 'Could not load more results.',
-        action: TextButton(onPressed: _retryMore, child: const Text('Retry')),
+        text: l10n.searchMoreFailed,
+        action: TextButton(onPressed: _retryMore, child: Text(l10n.retry)),
       );
     }
     // Also covers a first page too short to scroll.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadMore();
     });
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(16),
       child: Center(
         child: CircularProgressIndicator(
-          semanticsLabel: 'Loading more results',
+          semanticsLabel: l10n.loadingMoreResults,
         ),
       ),
     );

@@ -179,7 +179,7 @@ void main() {
   });
 
   test(
-    'a page of 10,000 matches costs two queries and no party reads',
+    'a page of 10,000 matches costs three queries and no party reads',
     () async {
       late final _CountingDatabase counting;
       final db = await AppDatabase.debugInMemory(
@@ -232,12 +232,12 @@ void main() {
       final statements = List.of(counting.statements);
 
       // One-off FTS dialect check, then per page: the joined search and one
-      // batched reference read. Never a per-row party (or reference) query.
+      // batched read each for references and attachments. Never a per-row party (or reference) query.
       expect(
         statements.where((s) => s.contains('sqlite_master')),
         hasLength(1),
       );
-      expect(statements, hasLength(1 + 2 * pages));
+      expect(statements, hasLength(1 + 3 * pages));
       expect(
         statements.where((s) => RegExp(r'FROM\s+parties\b').hasMatch(s)),
         isEmpty,
@@ -246,15 +246,15 @@ void main() {
       expect(seen, contains('i09999'));
 
       // For comparison, the previous screen loaded every match (one search
-      // plus a reference read per 500 rows) and then read the party of each
-      // built row: 71 queries for the first 50 rows on screen.
+      // plus two batched reads per 500 rows) and then read the party of each
+      // built row: 91 queries for the first 50 rows on screen.
       counting.statements.clear();
       final everything = await db.searchInteractions('refund');
       for (final item in everything.take(50)) {
         await parties.get(item.partyId);
       }
       expect(everything, hasLength(10000));
-      expect(counting.statements, hasLength(1 + 10000 ~/ 500 + 50));
+      expect(counting.statements, hasLength(1 + 2 * (10000 ~/ 500) + 50));
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

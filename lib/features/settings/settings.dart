@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../domain/settings.dart';
 
 /// The current [AppSettings], loaded from and saved to a [SettingsStore].
@@ -110,30 +112,54 @@ class SettingsDialog extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<AppSettings>(
     valueListenable: settings,
     builder: (context, value, _) => AlertDialog(
-      title: const Text('Settings'),
+      scrollable: true,
+      title: Text(context.l10n.settings),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          DropdownButtonFormField<String?>(
+            key: const Key('settings-language'),
+            initialValue: appLanguages.containsKey(value.language)
+                ? value.language
+                : null,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: context.l10n.settingsLanguage,
+              prefixIcon: const Icon(Icons.language),
+            ),
+            items: [
+              DropdownMenuItem(
+                value: null,
+                child: Text(
+                  context.l10n.settingsLanguageSystem,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              for (final MapEntry(key: code, value: name)
+                  in appLanguages.entries)
+                DropdownMenuItem(value: code, child: Text(name)),
+            ],
+            onChanged: (code) => settings.update(value.withLanguage(code)),
+          ),
+          const SizedBox(height: 16),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Show details in reminders'),
-            subtitle: const Text('Party name and summary'),
+            title: Text(context.l10n.settingsReminderDetails),
+            subtitle: Text(context.l10n.settingsReminderDetailsNote),
             value: value.showReminderDetails,
             onChanged: (show) =>
                 settings.update(value.copyWith(showReminderDetails: show)),
           ),
           const SizedBox(height: 8),
           Text(
-            'Reminders can appear on the lock screen. When this is off, they '
-            'say only "Follow-up due". Reminders already shown keep the text '
-            'they had.',
+            context.l10n.settingsReminderHelp,
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (settings.saveFailed) ...[
             const SizedBox(height: 8),
             Text(
-              "Couldn't save this setting. It applies until the app closes.",
+              context.l10n.settingsSaveFailed,
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: Theme.of(context).colorScheme.error),
             ),
@@ -143,7 +169,7 @@ class SettingsDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+          child: Text(context.l10n.done),
         ),
       ],
     ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/l10n.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../../domain/settings.dart';
@@ -37,7 +38,8 @@ const lateReminderDelay = Duration(seconds: 5);
 /// slots the platform frees by delivering are reused promptly.
 const constrainedRetryInterval = Duration(minutes: 5);
 
-/// What a reminder says when details are hidden (#109).
+/// What a reminder says in English when details are hidden (#109); the app's
+/// other languages have their own (`reminderTitle`, `reminderBody`).
 const genericReminderTitle = 'Follow-up due';
 const genericReminderBody = 'Open My Little CRM to see details.';
 
@@ -117,6 +119,7 @@ Map<int, ScheduledReminder> buildReminders({
   required String timeZone,
   int Function(String interactionId) idFor = reminderIdFor,
   bool showDetails = true,
+  AppLocalizations? l10n,
 }) => buildReminderWindow(
   openFollowUps: openFollowUps,
   partyNames: partyNames,
@@ -124,6 +127,7 @@ Map<int, ScheduledReminder> buildReminders({
   timeZone: timeZone,
   idFor: idFor,
   showDetails: showDetails,
+  l10n: l10n,
 ).reminders;
 
 /// The reminders [openFollowUps] should have at [now]: one per follow-up
@@ -151,7 +155,9 @@ ReminderWindow buildReminderWindow({
   Set<int> reserved = const {},
   Set<String> late = const {},
   bool showDetails = true,
+  AppLocalizations? l10n,
 }) {
+  final words = l10n ?? englishL10n;
   final overdue = <String, String>{};
   final prefixes = <String, String>{};
   final lateIds = <String>{};
@@ -186,11 +192,11 @@ ReminderWindow buildReminderWindow({
       isLate = true;
     }
     final title = showDetails
-        ? _truncate(partyNames[item.partyId] ?? 'Follow-up', _maxTitle)
-        : genericReminderTitle;
+        ? _truncate(partyNames[item.partyId] ?? words.followUp, _maxTitle)
+        : words.reminderTitle;
     final body = showDetails
         ? _truncate(item.summary, _maxBody)
-        : genericReminderBody;
+        : words.reminderBody;
     final text = _textKey(title, body);
     // A late reminder keeps its original payload, so once scheduled it is
     // recognised as an overdue entry and kept until delivered.
@@ -407,12 +413,14 @@ class ReminderReconciler extends ChangeNotifier {
     final now = service.clock.now();
     final partyNames = {for (final p in parties) p.id: p.name};
     final showDetails = _showDetails;
+    final l10n = l10nFor(settings?.value.language);
     var window = buildReminderWindow(
       openFollowUps: items,
       partyNames: partyNames,
       now: now,
       timeZone: zone,
       showDetails: showDetails,
+      l10n: l10n,
     );
     final pending = await scheduler.pending();
     // Overdue entries still pending for open, unchanged follow-ups may not
@@ -423,7 +431,7 @@ class ReminderReconciler extends ChangeNotifier {
     // has not been shown yet, so it must not show them: it is replaced by a
     // generic one that fires late (#121). The replacement matches the generic
     // text, so it is kept from then on.
-    final generic = _textKey(genericReminderTitle, genericReminderBody);
+    final generic = _textKey(l10n.reminderTitle, l10n.reminderBody);
     final overdueKept = <int>{};
     final keptPrefixes = <String>{};
     final redacted = <String>{};
@@ -459,6 +467,7 @@ class ReminderReconciler extends ChangeNotifier {
         reserved: overdueKept,
         late: late,
         showDetails: showDetails,
+        l10n: l10n,
       );
     }
     final desired = window.reminders;

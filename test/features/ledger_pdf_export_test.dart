@@ -149,7 +149,7 @@ void main() {
           'message',
           allOf(
             contains('Choose JSON instead'),
-            contains('Affected party: "Tokyo Desk"'),
+            contains('Affected: "Tokyo Desk"'),
           ),
         ),
       ),
@@ -170,7 +170,7 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          contains('Affected parties: "A 東", "B 東", "C 東" and 2 more.'),
+          contains('Affected: "A 東", "B 東", "C 東" and 2 more.'),
         ),
       ),
     );

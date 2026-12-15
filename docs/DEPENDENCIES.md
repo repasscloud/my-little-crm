@@ -24,6 +24,8 @@ follows the `sqlite3` version in `pubspec.lock`).
 | `iphone_duo` | iPhone Duo status bar column: side tabs, toolbar and Back on the closed outer display (#65); see `docs/IPHONE-DUO.md`. iOS-only plugin, a no-op elsewhere |
 | `sqflite_common` | The shared sqflite API the app and the factories use |
 | `sqflite_common_ffi_web` | SQLite in the browser for the Wasm web demo (`docs/WEB-DEMO.md`) |
+| `open_filex` | Opens a temporary copy of an attached file in another app (`lib/data/local/attachment_opener_io.dart`). Its Android storage permissions are removed in the manifest: files in the app's own cache need none |
+| `flutter_localizations` | Flutter's own translated widgets and date pickers (docs/LOCALIZATION.md) |
 | `archive` | The ZIP container of `.crmbackup` files (docs/BACKUP-RESTORE.md); already locked through `pdf` and `image` |
 | `crypto` | SHA-256 of the backup's database snapshot; already locked through `uuid`, `pdf` and `sqlite3` |
 

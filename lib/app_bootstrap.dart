@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'core/l10n.dart';
+
 import 'app.dart';
 import 'core/clock.dart';
 import 'data/local/ledger_backup.dart';
 import 'core/log.dart';
 import 'data/local/app_database.dart';
+import 'data/local/attachment_opener.dart';
 import 'data/local/interaction_repository.dart';
 import 'data/local/party_repository.dart';
 import 'demo/demo_data.dart';
@@ -98,6 +101,15 @@ class _AppBootstrapState extends State<AppBootstrap> {
       database =
           await (widget.openDatabase ??
               () => AppBootstrap.openLedger(demo: widget.demo))();
+      try {
+        // No undo can still need the files of deleted records.
+        await database.purgeAttachmentContents();
+        if (!widget.demo && widget.openDatabase == null) {
+          await clearOpenedAttachments();
+        }
+      } catch (error, stackTrace) {
+        logError('Dropping unused attachments', error, stackTrace);
+      }
       final service = CrmService(
         parties: LocalPartyRepository(database, clock: widget.clock),
         interactions: LocalInteractionRepository(database, clock: widget.clock),
@@ -151,6 +163,8 @@ class _AppBootstrapState extends State<AppBootstrap> {
     }
     return MaterialApp(
       title: 'My Little CRM',
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff315dce)),
         useMaterial3: true,
@@ -160,7 +174,10 @@ class _AppBootstrapState extends State<AppBootstrap> {
           child: Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: _failed ? _error(context) : _loading(),
+              child: Builder(
+                builder: (context) =>
+                    _failed ? _error(context) : _loading(context),
+              ),
             ),
           ),
         ),
@@ -168,15 +185,15 @@ class _AppBootstrapState extends State<AppBootstrap> {
     );
   }
 
-  Widget _loading() => Semantics(
+  Widget _loading(BuildContext context) => Semantics(
     liveRegion: true,
-    label: 'Opening your records',
-    child: const Column(
+    label: context.l10n.openingRecords,
+    child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         CircularProgressIndicator(),
         SizedBox(height: 16),
-        ExcludeSemantics(child: Text('Opening your records…')),
+        ExcludeSemantics(child: Text('${context.l10n.openingRecords}…')),
       ],
     ),
   );
@@ -190,21 +207,18 @@ class _AppBootstrapState extends State<AppBootstrap> {
           Icons.error_outline,
           size: 48,
           color: Theme.of(context).colorScheme.error,
-          semanticLabel: 'Error',
+          semanticLabel: context.l10n.error,
         ),
         const SizedBox(height: 16),
         Semantics(
           liveRegion: true,
-          child: const Text(
-            AppBootstrap.failureMessage,
-            textAlign: TextAlign.center,
-          ),
+          child: Text(context.l10n.startupFailed, textAlign: TextAlign.center),
         ),
         const SizedBox(height: 24),
         FilledButton.icon(
           onPressed: _running ? null : _start,
           icon: const Icon(Icons.refresh),
-          label: const Text('Try again'),
+          label: Text(context.l10n.tryAgain),
         ),
       ],
     ),

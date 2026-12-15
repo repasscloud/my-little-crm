@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/date_format.dart';
+import '../../core/l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/models.dart';
 import '../../domain/crm_service.dart';
+import '../attachments/attachments_field.dart';
 import 'communication_method_icon.dart';
 import 'editor_fold.dart';
 import '../../core/log.dart';
@@ -121,7 +123,15 @@ class _EditorRoute extends PopupRoute<void> {
       // Keep the sheet out of a side inset: a landscape notch, or the
       // iPhone Duo's status bar column (#65).
       child: Padding(
-        padding: EdgeInsets.only(left: sides.left, right: sides.right),
+        padding: EdgeInsets.only(
+          left: sides.left,
+          right: sides.right,
+          // A full form still leaves a strip to tap to close it, below the
+          // status bar; with the keyboard up it needs the room more.
+          top:
+              sides.top +
+              (MediaQuery.viewInsetsOf(context).bottom > 0 ? 0 : AppSpace.xl),
+        ),
         child: Align(
           alignment: Alignment.bottomCenter,
           child: AnimatedBuilder(
@@ -184,8 +194,9 @@ class InteractionEditor extends StatefulWidget {
   State<InteractionEditor> createState() => _InteractionEditorState();
 }
 
-class _InteractionEditorState extends State<InteractionEditor> {
+class _InteractionEditorState extends State<InteractionEditor> with L10nState {
   final form = GlobalKey<FormState>();
+  final _attachments = GlobalKey<AttachmentsFieldState>();
   final _partyFocus = FocusNode();
   final _summaryFocus = FocusNode();
   late final party = TextEditingController(text: widget.partyName);
@@ -206,6 +217,10 @@ class _InteractionEditorState extends State<InteractionEditor> {
   late bool dueHasTime = widget.existing?.followUp?.hasTime ?? false;
   late CommunicationMethod method =
       widget.existing?.method ?? CommunicationMethod.phone;
+  late List<EditorAttachment> _files = [
+    for (final a in widget.existing?.attachments ?? const <Attachment>[])
+      EditorAttachment.saved(a),
+  ];
   bool reopeningFollowUp = false;
   bool saving = false;
 
@@ -223,6 +238,8 @@ class _InteractionEditorState extends State<InteractionEditor> {
     method,
     // Re-picking a completed follow-up's date reopens it on save (#71).
     _followUpStatus,
+    // New files have new IDs, so any change to the list shows here.
+    _files.map((f) => f.id).join(' '),
   ];
 
   /// The status the follow-up gets on save.
@@ -264,16 +281,16 @@ class _InteractionEditorState extends State<InteractionEditor> {
       builder: (context) => AlertDialog(
         // Fits a small window with large text and the keyboard up.
         scrollable: true,
-        title: const Text('Discard changes?'),
-        content: const Text('Your changes to this interaction are not saved.'),
+        title: Text(l10n.discardTitle),
+        content: Text(l10n.discardBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
+            child: Text(l10n.keepEditing),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
+            child: Text(l10n.discard),
           ),
         ],
       ),
@@ -345,6 +362,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
               status: _followUpStatus,
             );
       final referenceNumbers = references.text.split(',');
+      final newAttachments = [for (final f in _files) ?f.pending];
       if (existing == null) {
         await widget.service.createInteraction(
           CreateInteractionCommand(
@@ -357,6 +375,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
             commitment: commitment.text,
             followUpDueAt: followUp?.dueAt,
             followUpHasTime: dueHasTime,
+            newAttachments: newAttachments,
           ),
         );
       } else {
@@ -364,6 +383,11 @@ class _InteractionEditorState extends State<InteractionEditor> {
         await widget.service.updateInteraction(
           UpdateInteractionCommand(
             summary: summary.text,
+            keepAttachments: {
+              for (final f in _files)
+                if (f.pending == null) f.id,
+            },
+            newAttachments: newAttachments,
             // Changing the party of an existing record moves it (#33).
             targetPartyName: partyText == widget.partyName?.trim()
                 ? null
@@ -391,30 +415,29 @@ class _InteractionEditorState extends State<InteractionEditor> {
           saving = false;
           error =
               caught is StateError && caught.message == interactionGoneMessage
-              ? interactionGoneMessage
-              : 'Could not save. Please try again.';
+              ? l10n.interactionGone
+              : l10n.saveFailed;
         });
       }
     }
   }
 
   Future<void> _delete() async {
+    final l10n = this.l10n;
     final existing = widget.existing!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete this interaction?'),
-        content: const Text(
-          'It will be removed from the party history and from search.',
-        ),
+        title: Text(l10n.deleteInteractionTitle),
+        content: Text(l10n.deleteInteractionBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(l10n.delete),
           ),
         ],
       ),
@@ -430,9 +453,9 @@ class _InteractionEditorState extends State<InteractionEditor> {
       if (deleted == null) return;
       messenger.showSnackBar(
         SnackBar(
-          content: const Text('Interaction deleted'),
+          content: Text(l10n.interactionDeleted),
           action: SnackBarAction(
-            label: 'Undo',
+            label: l10n.undo,
             onPressed: () async {
               try {
                 await service.restoreInteraction(deleted);
@@ -443,9 +466,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                   stackTrace,
                 );
                 messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Could not restore the interaction.'),
-                  ),
+                  SnackBar(content: Text(l10n.restoreInteractionFailed)),
                 );
               }
             },
@@ -457,7 +478,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
       if (mounted) {
         setState(() {
           saving = false;
-          error = 'Could not delete. Please try again.';
+          error = l10n.deleteFailed;
         });
       }
     }
@@ -535,7 +556,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
   Widget _methodField() => DropdownButtonFormField<CommunicationMethod>(
     initialValue: method,
     isExpanded: true,
-    decoration: const InputDecoration(labelText: 'Method'),
+    decoration: InputDecoration(labelText: l10n.methodField),
     items: [
       for (final value in CommunicationMethod.values)
         DropdownMenuItem(
@@ -546,7 +567,10 @@ class _InteractionEditorState extends State<InteractionEditor> {
               Icon(value.icon, size: 20),
               const SizedBox(width: 12),
               Flexible(
-                child: Text(value.label, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  value.labelIn(l10n),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
@@ -559,28 +583,51 @@ class _InteractionEditorState extends State<InteractionEditor> {
 
   Widget _contactField() => TextFormField(
     controller: contact,
-    decoration: const InputDecoration(labelText: 'Contact name (optional)'),
+    decoration: InputDecoration(labelText: l10n.contactField),
   );
 
   Widget _saveButton() => FilledButton(
     onPressed: saving ? null : save,
-    child: const Text('Save interaction'),
+    child: Text(l10n.saveInteraction),
   );
 
   Widget _deleteButton(BuildContext context) => TextButton.icon(
     onPressed: saving ? null : _delete,
     icon: const Icon(Icons.delete_outline),
-    label: const Text('Delete interaction'),
+    label: Text(l10n.deleteInteraction),
     style: TextButton.styleFrom(
       foregroundColor: Theme.of(context).colorScheme.error,
     ),
   );
 
+  Widget _header(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpace.s),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          widget.existing == null ? l10n.newInteraction : l10n.editInteraction,
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        TextButton.icon(
+          onPressed: saving ? null : () => _attachments.currentState?.attach(),
+          icon: const Icon(Icons.attach_file),
+          label: Text(l10n.attachFile),
+        ),
+      ],
+    ),
+  );
+
   Widget _form(BuildContext context, AppDateFormat format) {
     final now = widget.service.clock.now().toLocal();
-    // A dialog keeps Save and Delete in view below the scrolling fields.
+    // Save and Delete stay in view below the scrolling fields, except in a
+    // sheet on a short screen (a phone on its side), which needs the room.
     // With the keyboard up, the keyboard bar has Save instead.
-    final pinActions = widget.inDialog && !widget.keyboardUp;
+    final pinActions =
+        !widget.keyboardUp &&
+        (widget.inDialog || MediaQuery.sizeOf(context).height >= 480);
+    final header = _header(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         24,
@@ -602,20 +649,19 @@ class _InteractionEditorState extends State<InteractionEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Outside the scrolling fields, so a sheet can always be dragged
+            // down by it.
+            if (!widget.keyboardUp) header,
             Flexible(
+              key: const ValueKey('fields'),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 24),
+                // Room for the first field's label, which sits on its border.
+                padding: const EdgeInsets.only(top: AppSpace.s, bottom: 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      widget.existing == null
-                          ? 'New interaction'
-                          : 'Edit interaction',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: AppSpace.l),
+                    if (widget.keyboardUp) header,
                     RawAutocomplete<Party>(
                       textEditingController: party,
                       focusNode: _partyFocus,
@@ -634,14 +680,14 @@ class _InteractionEditorState extends State<InteractionEditor> {
                                 controller: controller,
                                 focusNode: focusNode,
                                 decoration: InputDecoration(
-                                  labelText: 'Company or person',
+                                  labelText: l10n.partyField,
+                                  helperMaxLines: 2,
                                   helperText: widget.existing == null
                                       ? null
-                                      : 'Change this to move the interaction '
-                                            'to another party',
+                                      : l10n.partyFieldHelp,
                                 ),
                                 validator: (s) => s == null || s.trim().isEmpty
-                                    ? 'Enter a company or person'
+                                    ? l10n.partyRequired
                                     : null,
                               ),
                       optionsViewBuilder: (context, onSelected, options) =>
@@ -677,11 +723,9 @@ class _InteractionEditorState extends State<InteractionEditor> {
                       controller: summary,
                       focusNode: _summaryFocus,
                       maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'What was discussed?',
-                      ),
+                      decoration: InputDecoration(labelText: l10n.summaryField),
                       validator: (s) => s == null || s.trim().isEmpty
-                          ? 'Enter a discussion summary'
+                          ? l10n.summaryRequired
                           : null,
                     ),
                     const SizedBox(height: AppSpace.l),
@@ -705,18 +749,31 @@ class _InteractionEditorState extends State<InteractionEditor> {
                     const SizedBox(height: AppSpace.l),
                     TextFormField(
                       controller: references,
-                      decoration: const InputDecoration(
-                        labelText: 'Reference numbers (comma separated)',
+                      decoration: InputDecoration(
+                        labelText: l10n.referencesField,
                       ),
                     ),
                     const SizedBox(height: AppSpace.l),
                     TextFormField(
                       controller: commitment,
-                      decoration: const InputDecoration(
-                        labelText: 'Agreement or promise (optional)',
+                      decoration: InputDecoration(
+                        labelText: l10n.commitmentField,
                       ),
                     ),
-                    const SizedBox(height: AppSpace.s),
+                    AttachmentsField(
+                      key: _attachments,
+                      service: widget.service,
+                      files: _files,
+                      enabled: !saving,
+                      onAdd: (files) =>
+                          setState(() => _files = [..._files, ...files]),
+                      onRemove: (file) => setState(
+                        () => _files = [
+                          for (final f in _files)
+                            if (f.id != file.id) f,
+                        ],
+                      ),
+                    ),
                     Wrap(
                       alignment: WrapAlignment.center,
                       spacing: AppSpace.s,
@@ -746,23 +803,27 @@ class _InteractionEditorState extends State<InteractionEditor> {
                             }
                           },
                           child: Text(
-                            'Occurred: ${format.dateTime(timestamp)}',
+                            l10n.occurredAt(format.dateTime(timestamp)),
                           ),
                         ),
                         TextButton(
                           onPressed: _pickFollowUpDate,
                           child: Text(
                             due == null
-                                ? 'Add follow-up date'
-                                : 'Follow-up: ${dueHasTime ? format.dateTime(due!) : format.date(due!)}',
+                                ? l10n.addFollowUpDate
+                                : l10n.followUpAt(
+                                    dueHasTime
+                                        ? format.dateTime(due!)
+                                        : format.date(due!),
+                                  ),
                           ),
                         ),
                       ],
                     ),
                     if (timestamp.isAfter(now))
-                      const _Hint(
-                        key: Key('future-date-hint'),
-                        'This date is in the future. You can still save it.',
+                      _Hint(
+                        key: const Key('future-date-hint'),
+                        l10n.futureDateHint,
                       ),
                     if (due != null)
                       Wrap(
@@ -772,9 +833,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                             key: const Key('follow-up-time'),
                             onPressed: _pickDueTime,
                             child: Text(
-                              dueHasTime
-                                  ? 'Change due time'
-                                  : 'Add due time (optional)',
+                              dueHasTime ? l10n.changeDueTime : l10n.addDueTime,
                             ),
                           ),
                           if (dueHasTime)
@@ -784,7 +843,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                                 dueHasTime = false;
                                 reopeningFollowUp = true;
                               }),
-                              child: const Text('Remove time'),
+                              child: Text(l10n.removeTime),
                             ),
                           TextButton(
                             onPressed: () => setState(() {
@@ -792,29 +851,27 @@ class _InteractionEditorState extends State<InteractionEditor> {
                               dueHasTime = false;
                               reopeningFollowUp = true;
                             }),
-                            child: const Text('Remove follow-up'),
+                            child: Text(l10n.removeFollowUp),
                           ),
                         ],
                       ),
                     if (due != null &&
                         DateUtils.dateOnly(due!)
                             .isBefore(DateUtils.dateOnly(timestamp)))
-                      const _Hint(
-                        key: Key('follow-up-before-hint'),
-                        'The follow-up is before the interaction date.',
+                      _Hint(
+                        key: const Key('follow-up-before-hint'),
+                        l10n.followUpBeforeHint,
                       ),
                     if (due != null && !dueHasTime)
                       Text(
-                        'Without a time, it is due by the end of that day.',
+                        l10n.noTimeHint,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     if (widget.existing?.followUp?.status ==
                             FollowUpStatus.completed &&
                         !reopeningFollowUp)
-                      const Text(
-                        'This follow-up is completed. Choose a date to reopen it.',
-                      ),
+                      Text(l10n.completedHint),
                     if (!pinActions) ...[
                       if (error != null) ErrorText(error!),
                       const SizedBox(height: AppSpace.s),
@@ -916,17 +973,17 @@ class _KeyboardBar extends StatelessWidget {
           TextButton.icon(
             onPressed: onDone,
             icon: const Icon(Icons.keyboard_hide_outlined),
-            label: const Text('Done'),
+            label: Text(context.l10n.done),
           ),
           TextButton.icon(
             onPressed: onFollowUp,
             icon: const Icon(Icons.event_outlined),
-            label: const Text('Follow-up'),
+            label: Text(context.l10n.followUp),
           ),
           FilledButton.icon(
             onPressed: saving ? null : onSave,
             icon: const Icon(Icons.check),
-            label: const Text('Save'),
+            label: Text(context.l10n.save),
           ),
         ],
       ),

@@ -26,6 +26,7 @@ void main() {
     await JsonFileSettingsStore(file).save(hidden);
     expect(jsonDecode(await file.readAsString()), {
       'showReminderDetails': false,
+      'language': null,
     });
     expect(await JsonFileSettingsStore(file).load(), hidden);
   });
@@ -112,6 +113,14 @@ void main() {
     );
   });
 
+  test('a chosen language is kept, and can go back to the device\'s', () async {
+    final store = JsonFileSettingsStore(file);
+    await store.save(AppSettings.defaults.withLanguage('de'));
+    expect((await JsonFileSettingsStore(file).load()).language, 'de');
+    await store.save(AppSettings.defaults.withLanguage(null));
+    expect((await JsonFileSettingsStore(file).load()).language, isNull);
+  });
+
   test('keys from a newer version are kept when saving', () async {
     await file.writeAsString('{"showReminderDetails": true, "future": 3}');
     final store = JsonFileSettingsStore(file);
@@ -119,6 +128,7 @@ void main() {
     await store.save(const AppSettings(showReminderDetails: false));
     expect(jsonDecode(await file.readAsString()), {
       'showReminderDetails': false,
+      'language': null,
       'future': 3,
     });
   });

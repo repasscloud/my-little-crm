@@ -7,6 +7,12 @@ import 'package:crypto/crypto.dart';
 /// A refused or unreadable backup file. [message] can be shown as is.
 class BackupFormatException implements Exception {
   const BackupFormatException(this.message);
+
+  static const notABackup = 'This file is not a My Little CRM backup.';
+  static const damaged = 'This backup file is incomplete or damaged.';
+  static const newer =
+      'This backup was made by a newer version of My Little CRM.';
+
   final String message;
   @override
   String toString() => message;
@@ -73,9 +79,9 @@ class BackupManifest {
   }
 }
 
-const _notABackup = 'This file is not a My Little CRM backup.';
-const _damaged = 'This backup file is incomplete or damaged.';
-const _newer = 'This backup was made by a newer version of My Little CRM.';
+const _notABackup = BackupFormatException.notABackup;
+const _damaged = BackupFormatException.damaged;
+const _newer = BackupFormatException.newer;
 
 /// The first 16 bytes of every SQLite database file.
 final _sqliteHeader = ascii.encode('SQLite format 3\u0000');
@@ -108,7 +114,7 @@ Uint8List encodeBackup(Uint8List database, BackupManifest manifest) {
   try {
     archive = ZipDecoder().decodeBytes(bytes, verify: true);
   } on Object {
-    throw const BackupFormatException('$_notABackup Or it is damaged.');
+    throw const BackupFormatException(_notABackup);
   }
   final names = {for (final file in archive.files) file.name};
   if (names.length != 2 ||

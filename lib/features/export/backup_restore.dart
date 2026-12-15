@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/date_format.dart';
 import '../../core/log.dart';
 import '../../domain/backup_format.dart';
 import '../../domain/crm_service.dart';
-import '../../domain/ledger_backup.dart';
 
 /// "Back up…" and "Restore from backup…" (#44): the whole ledger as one
 /// unencrypted `.crmbackup` file. Native only; the demo says so.
@@ -15,27 +16,24 @@ class BackupRestore {
   const BackupRestore(this.service);
   final CrmService service;
 
-  static const notEncryptedNotice =
-      'The backup holds your whole ledger. It is NOT encrypted: anyone who '
-      'can open the file can read your records. Keep it somewhere you trust.';
-
   Future<void> backUp(BuildContext context) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
-    if (service.backup == null) return say(backupUnavailableMessage);
+    if (service.backup == null) return say(l10n.backupUnavailable);
     final ok = await _confirm(
       context,
       icon: Icons.lock_open_outlined,
-      title: 'Back up everything?',
-      body: notEncryptedNotice,
-      action: 'Create unencrypted backup',
+      title: l10n.backupTitle,
+      body: l10n.backupNotice,
+      action: l10n.backupAction,
     );
     if (ok != true || !context.mounted) return;
     try {
       final bytes = await _withProgress(
         context,
-        'Creating backup…',
+        l10n.creatingBackup,
         service.createBackup,
       );
       final day = service.clock.now().toUtc().toIso8601String().substring(
@@ -43,29 +41,28 @@ class BackupRestore {
         10,
       );
       final saved = await FilePicker.saveFile(
-        dialogTitle: 'Save backup',
+        dialogTitle: l10n.saveBackup,
         fileName: 'my-little-crm-$day.${BackupManifest.fileExtension}',
         bytes: bytes,
         mimeType: 'application/zip',
       );
-      if (saved != null) say('Backup saved (not encrypted)');
+      if (saved != null) say(l10n.backupSaved);
     } catch (error, stackTrace) {
       logError('backup_restore: backUp failed', error, stackTrace);
-      say('Could not create the backup. Please try again.');
+      say(l10n.backupFailed);
     }
   }
 
   Future<void> restore(BuildContext context) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     if (service.backup == null) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(backupUnavailableMessage)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.backupUnavailable)));
       return;
     }
     try {
       final picked = await FilePicker.pickFile(
-        dialogTitle: 'Choose a My Little CRM backup',
+        dialogTitle: l10n.chooseBackup,
         type: FileType.custom,
         allowedExtensions: const [BackupManifest.fileExtension],
       );
@@ -75,15 +72,14 @@ class BackupRestore {
       await restoreBytes(context, bytes);
     } catch (error, stackTrace) {
       logError('backup_restore: restore failed', error, stackTrace);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not restore. Please try again.')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.restoreFailed)));
     }
   }
 
   /// Checks [bytes], shows what the backup holds, and after confirmation
   /// replaces the ledger with it. A refused file changes nothing.
   Future<void> restoreBytes(BuildContext context, List<int> bytes) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
@@ -91,39 +87,41 @@ class BackupRestore {
     try {
       manifest = service.inspectBackup(bytes);
     } on BackupFormatException catch (error) {
-      return say(error.message);
+      return say(localizedMessage(l10n, error.message));
     }
     if (!context.mounted) return;
     final dates = AppDateFormat.of(context);
     final ok = await _confirm(
       context,
       icon: Icons.settings_backup_restore,
-      title: 'Restore this backup?',
-      body:
-          'Backup from ${dates.fullDateTime(manifest.createdAt.toLocal())}: '
-          '${manifest.parties} parties and ${manifest.interactions} '
-          'interactions.\n\nIt replaces everything in this ledger. The '
-          'current ledger is kept as a copy beside it first.',
-      action: 'Replace and restore',
+      title: l10n.restoreTitle,
+      body: l10n.restoreBody(
+        dates.fullDateTime(manifest.createdAt.toLocal()),
+        l10n.partyCount(manifest.parties),
+        l10n.interactionCount(manifest.interactions),
+      ),
+      action: l10n.restoreAction,
     );
     if (ok != true || !context.mounted) return;
     try {
       await _withProgress(
         context,
-        'Checking and restoring…',
+        l10n.restoring,
         () => service.restoreBackup(bytes),
       );
       say(
-        'Restored ${manifest.parties} parties and '
-        '${manifest.interactions} interactions',
+        l10n.restored(
+          l10n.partyCount(manifest.parties),
+          l10n.interactionCount(manifest.interactions),
+        ),
       );
     } on BackupFormatException catch (error) {
-      say(error.message);
+      say(localizedMessage(l10n, error.message));
     } on FormatException catch (error) {
-      say('Not restored: ${error.message}');
+      say(l10n.notRestored(localizedMessage(l10n, error.message)));
     } catch (error, stackTrace) {
       logError('backup_restore: restoreBytes failed', error, stackTrace);
-      say('Could not restore. Your ledger was not changed.');
+      say(l10n.restoreUnchanged);
     }
   }
 
@@ -142,7 +140,7 @@ class BackupRestore {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),

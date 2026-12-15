@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../core/l10n.dart';
+
 import 'package:flutter/rendering.dart';
 import 'package:iphone_duo/iphone_duo.dart';
 
@@ -45,7 +48,8 @@ class PartyHistoryScreen extends StatefulWidget {
   State<PartyHistoryScreen> createState() => _PartyHistoryScreenState();
 }
 
-class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
+class _PartyHistoryScreenState extends State<PartyHistoryScreen>
+    with L10nState {
   CrmService get service => widget.service;
   late Party party = widget.party;
   late Future<List<Interaction>> _history = service.partyHistory(party.id);
@@ -121,25 +125,27 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       service,
       clock: service.clock,
       dateFormat: AppDateFormat.of(context),
+      l10n: l10n,
     );
     try {
       final document = format == 'PDF'
           ? await withExportProgress(
               context,
-              'Creating PDF…',
+              l10n.creatingPdf,
               () => exporter.exportPdf(party.id),
             )
           : await exporter.exportJson(party.id);
       final saved = await exporter.save(document);
-      if (context.mounted && saved) _message('History exported');
+      if (context.mounted && saved) _message(l10n.historyExported);
     } catch (error, stackTrace) {
       logError('party_history_screen: _export failed', error, stackTrace);
       _message(switch (error) {
         StateError(:final message)
             when message == HistoryExportService.unsupportedPdfTextMessage =>
-          message,
-        PdfPageLimitException(:final message) => message,
-        _ => 'Could not export history. Please try again.',
+          l10n.pdfUnsupportedText,
+        PdfPageLimitException(:final partyName, :final maxPages) =>
+          l10n.pdfTooLong(partyName, maxPages),
+        _ => l10n.exportHistoryFailed,
       });
     }
   }
@@ -161,20 +167,18 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     try {
       final renamed = await service.renameParty(party.id, name);
       if (mounted) setState(() => party = renamed);
-      _message('Renamed to ${renamed.name}');
+      _message(l10n.renamedTo(renamed.name));
     } on PartyNameConflict catch (conflict) {
       if (!mounted) return;
       final merge = await _confirm(
-        title: '"${conflict.existing.name}" already exists',
-        body:
-            'Merge "${party.name}" into "${conflict.existing.name}" instead? '
-            'All of its interactions will move there.',
-        action: 'Merge',
+        title: l10n.partyExistsTitle(conflict.existing.name),
+        body: l10n.partyExistsBody(party.name, conflict.existing.name),
+        action: l10n.merge,
       );
       if (merge) await _merge(conflict.existing);
     } catch (error, stackTrace) {
       logError('party_history_screen: _rename failed', error, stackTrace);
-      _message('Could not rename. Please try again.');
+      _message(l10n.renameFailed);
     }
   }
 
@@ -190,12 +194,12 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         error,
         stackTrace,
       );
-      _message('Could not load parties. Please try again.');
+      _message(l10n.loadPartiesFailed);
       return;
     }
     if (!mounted) return;
     if (others.isEmpty) {
-      _message('There is no other party to merge into.');
+      _message(l10n.noMergeTarget);
       return;
     }
     final target = await showDialog<Party>(
@@ -208,16 +212,18 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       count = await service.partyInteractionCount(party.id);
     } catch (error, stackTrace) {
       logError('party_history_screen: merge count failed', error, stackTrace);
-      _message('Could not merge. Please try again.');
+      _message(l10n.mergeFailed);
       return;
     }
     if (!mounted) return;
     final ok = await _confirm(
-      title: 'Merge into "${target.name}"?',
-      body:
-          '${_interactions(count)} will move from "${party.name}" to '
-          '"${target.name}", and "${party.name}" will be removed.',
-      action: 'Merge',
+      title: l10n.mergeTitle(target.name),
+      body: l10n.mergeBody(
+        l10n.interactionCount(count),
+        party.name,
+        target.name,
+      ),
+      action: l10n.merge,
     );
     if (ok) await _merge(target);
   }
@@ -226,6 +232,7 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
   /// screen, so Undo still works after it has closed.
   void _offerUndo(String text, Future<void> Function() undo) {
     if (!mounted) return;
+    final l10n = this.l10n;
     final messenger = ScaffoldMessenger.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
@@ -233,17 +240,17 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       SnackBar(
         content: Text(text),
         action: SnackBarAction(
-          label: 'Undo',
+          label: l10n.undo,
           onPressed: () async {
             try {
               await undo();
-              say('Undone');
+              say(l10n.undone);
             } on StateError catch (error, stackTrace) {
               logError('party_history_screen: undo refused', error, stackTrace);
-              say(error.message);
+              say(undoRefusedMessage(l10n, error));
             } catch (error, stackTrace) {
               logError('party_history_screen: undo failed', error, stackTrace);
-              say('Could not undo. Please try again.');
+              say(l10n.undoFailed);
             }
           },
         ),
@@ -260,12 +267,12 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         source: party.id,
         target: target.id,
       );
-      _offerUndo('Merged into ${target.name}', () => service.undoMerge(record));
+      _offerUndo(l10n.mergedInto(target.name), () => service.undoMerge(record));
       if (mounted) _leave(target);
     } catch (error, stackTrace) {
       logError('party_history_screen: _merge failed', error, stackTrace);
       _leaving = false;
-      _message('Could not merge. Please try again.');
+      _message(l10n.mergeFailed);
     }
   }
 
@@ -278,17 +285,15 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       count = await service.partyInteractionCount(party.id);
     } catch (error, stackTrace) {
       logError('party_history_screen: _delete failed', error, stackTrace);
-      _message('Could not delete. Please try again.');
+      _message(l10n.deleteFailed);
       return;
     }
     final ok = await _confirm(
-      title: 'Delete "${party.name}"?',
+      title: l10n.deletePartyTitle(party.name),
       body: count == 0
-          ? 'This party has no interactions. You can undo this for a few '
-                'seconds.'
-          : 'This also deletes ${_interactions(count)}. You can undo this for '
-                'a few seconds.',
-      action: count == 0 ? 'Delete party' : 'Delete party and $count',
+          ? l10n.deletePartyEmptyUndo
+          : l10n.deletePartyUndo(l10n.interactionCount(count)),
+      action: count == 0 ? l10n.deleteParty : l10n.deletePartyAnd('$count'),
     );
     if (!ok) return;
     _leaving = true;
@@ -296,22 +301,19 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       final archive = await service.deleteParty(party.id);
       if (archive != null) {
         _offerUndo(
-          'Deleted ${party.name}',
+          l10n.deletedNamed(party.name),
           () => service.undoDeleteParty(archive),
         );
       } else {
-        _message('Deleted ${party.name}');
+        _message(l10n.deletedNamed(party.name));
       }
       if (mounted) _leave(null);
     } catch (error, stackTrace) {
       logError('party_history_screen: _delete failed', error, stackTrace);
       _leaving = false;
-      _message('Could not delete. Please try again.');
+      _message(l10n.deleteFailed);
     }
   }
-
-  static String _interactions(int count) =>
-      count == 1 ? '1 interaction' : '$count interactions';
 
   Future<bool> _confirm({
     required String title,
@@ -326,7 +328,7 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
@@ -348,25 +350,25 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
               menu: [
                 for (final format in ['PDF', 'JSON'])
                   DuoMenuItem(
-                    title: 'Export $format',
+                    title: l10n.exportFormat(format),
                     icon: const Icon(Icons.ios_share),
                     systemImage: 'square.and.arrow.up',
                     onSelected: () => _export(context, format),
                   ),
                 DuoMenuItem(
-                  title: 'Rename',
+                  title: l10n.rename,
                   icon: const Icon(Icons.edit_outlined),
                   systemImage: 'pencil',
                   onSelected: () => _onAction(_PartyAction.rename),
                 ),
                 DuoMenuItem(
-                  title: 'Merge into another party',
+                  title: l10n.mergeInto,
                   icon: const Icon(Icons.merge_type),
                   systemImage: 'arrow.triangle.merge',
                   onSelected: () => _onAction(_PartyAction.merge),
                 ),
                 DuoMenuItem(
-                  title: 'Delete party',
+                  title: l10n.deleteParty,
                   icon: const Icon(Icons.delete_outline),
                   systemImage: 'trash',
                   destructive: true,
@@ -379,40 +381,40 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
               title: Text(party.name),
               actions: [
                 PopupMenuButton<String>(
-                  tooltip: 'Export history',
+                  tooltip: l10n.exportHistory,
                   icon: const Icon(Icons.ios_share),
                   onSelected: (format) => _export(context, format),
                   itemBuilder: (_) => [
                     for (final format in ['PDF', 'JSON'])
                       PopupMenuItem(
                         value: format,
-                        child: Text('Export $format'),
+                        child: Text(l10n.exportFormat(format)),
                       ),
                   ],
                 ),
                 PopupMenuButton<_PartyAction>(
-                  tooltip: 'Party actions',
+                  tooltip: l10n.partyActions,
                   onSelected: _onAction,
-                  itemBuilder: (_) => const [
+                  itemBuilder: (_) => [
                     PopupMenuItem(
                       value: _PartyAction.rename,
                       child: ListTile(
                         leading: Icon(Icons.edit_outlined),
-                        title: Text('Rename'),
+                        title: Text(context.l10n.rename),
                       ),
                     ),
                     PopupMenuItem(
                       value: _PartyAction.merge,
                       child: ListTile(
                         leading: Icon(Icons.merge_type),
-                        title: Text('Merge into another party'),
+                        title: Text(l10n.mergeInto),
                       ),
                     ),
                     PopupMenuItem(
                       value: _PartyAction.delete,
                       child: ListTile(
                         leading: Icon(Icons.delete_outline),
-                        title: Text('Delete party'),
+                        title: Text(l10n.deleteParty),
                       ),
                     ),
                   ],
@@ -448,21 +450,16 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     AsyncSnapshot<List<Interaction>> snapshot,
   ) {
     if (snapshot.hasError) {
-      return ErrorView(
-        message: 'Could not load history. Please try again.',
-        onRetry: _refresh,
-      );
+      return ErrorView(message: l10n.loadHistoryFailed, onRetry: _refresh);
     }
     if (!snapshot.hasData) {
-      return const LoadingView(label: 'Loading history');
+      return LoadingView(label: l10n.loadingHistory);
     }
     if (snapshot.data!.isEmpty) {
-      return const EmptyView(
+      return EmptyView(
         icon: Icons.history,
-        title: 'No interactions with this party',
-        message:
-            'Interactions recorded with this party, or moved to it, '
-            'appear here.',
+        title: l10n.emptyHistory,
+        message: l10n.emptyHistoryBody,
       );
     }
     return _HistoryList(
@@ -513,7 +510,7 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
               ],
             ],
           ),
-          trailing: const Icon(Icons.edit_outlined, semanticLabel: 'Edit'),
+          trailing: Icon(Icons.edit_outlined, semanticLabel: l10n.edit),
         ),
       ),
     );
@@ -685,22 +682,22 @@ class _RenameDialogState extends State<_RenameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rename party'),
+    title: Text(context.l10n.renameParty),
     content: TextField(
       key: const Key('rename-party'),
       controller: _controller,
       autofocus: true,
-      decoration: const InputDecoration(labelText: 'Company or person'),
+      decoration: InputDecoration(labelText: context.l10n.partyField),
       onSubmitted: (value) => Navigator.pop(context, value),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.cancel),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _controller.text),
-        child: const Text('Rename'),
+        child: Text(context.l10n.rename),
       ),
     ],
   );
@@ -724,7 +721,7 @@ class _MergeTargetDialogState extends State<_MergeTargetDialog> {
     return AlertDialog(
       // Scrolls as a whole when a small window or large text leaves no room.
       scrollable: true,
-      title: Text('Merge "${widget.source.name}" into…'),
+      title: Text(context.l10n.mergePickTitle(widget.source.name)),
       // Sized from the window, so it fits a small or zoomed screen (#84).
       content: SizedBox(
         width: double.maxFinite, // as wide as the dialog allows
@@ -733,8 +730,8 @@ class _MergeTargetDialogState extends State<_MergeTargetDialog> {
           children: [
             TextField(
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Find a party',
+              decoration: InputDecoration(
+                labelText: context.l10n.findParty,
                 prefixIcon: Icon(Icons.search),
               ),
               onChanged: (value) => setState(() => _filter = value.trim()),
@@ -756,7 +753,7 @@ class _MergeTargetDialogState extends State<_MergeTargetDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
       ],
     );

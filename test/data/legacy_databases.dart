@@ -9,7 +9,8 @@
 //   width `…ss.SSSSSSZ` form.
 // - v4 (216300f) adds follow_up_has_time and two indexes; the fixture gives
 //   'earlier' a due time.
-// - v5 (#101, current) adds follow_up_completed_at.
+// - v5 (#101) adds follow_up_completed_at.
+// - v6 (current) adds the attachments and attachment_chunks tables.
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const v1Schema = [

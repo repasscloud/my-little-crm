@@ -1,0 +1,9 @@
+# `flutter gen-l10n` (also run by `flutter pub get` and every build) writes
+# lib/l10n/app_localizations*.dart from the .arb files. See
+# docs/LOCALIZATION.md.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: true
+preferred-supported-locales: [en]

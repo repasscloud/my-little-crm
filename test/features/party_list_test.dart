@@ -53,7 +53,7 @@ void main() {
     expect(find.byIcon(Icons.delete_outline), findsOneWidget);
     // One spoken label per row.
     expect(
-      find.bySemanticsLabel('Acme, 2 interactions, last contact mar 15, 2020'),
+      find.bySemanticsLabel('Acme, 2 interactions, Last contact Mar 15, 2020'),
       findsOneWidget,
     );
   });

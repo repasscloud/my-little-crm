@@ -290,6 +290,8 @@ void main() {
       find.text('This follow-up is completed. Choose a date to reopen it.'),
       findsOneWidget,
     );
+    await tester.ensureVisible(find.textContaining('Follow-up:'));
+    await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Follow-up:'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK')); // the same date

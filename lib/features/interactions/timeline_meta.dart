@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/date_format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models.dart';
@@ -30,14 +32,30 @@ class TimelineMeta extends StatelessWidget {
               interaction.method.icon,
               size: 16,
               color: style?.color,
-              semanticLabel: interaction.method.label,
+              semanticLabel: interaction.method.labelIn(context.l10n),
             ),
             const SizedBox(width: AppSpace.xs),
             ExcludeSemantics(
-              child: Text(interaction.method.label, style: style),
+              child: Text(
+                interaction.method.labelIn(context.l10n),
+                style: style,
+              ),
             ),
           ],
         ),
+        if (interaction.attachments.isNotEmpty)
+          Semantics(
+            label: context.l10n.attachmentCount(interaction.attachments.length),
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.attach_file, size: 16, color: style?.color),
+                  Text('${interaction.attachments.length}', style: style),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -60,15 +78,19 @@ class FollowUpLine extends StatelessWidget {
     final (icon, label, color) = switch (urgency) {
       null => (
         Icons.check_circle_outline,
-        'Follow-up completed (due $due)',
+        context.l10n.followUpCompletedDue(due),
         theme.colorScheme.onSurfaceVariant,
       ),
       FollowUpUrgency.overdue => (
         urgency.icon,
-        'Follow-up overdue (was due $due)',
+        context.l10n.followUpOverdueDue(due),
         theme.colorScheme.error,
       ),
-      _ => (urgency.icon, 'Follow-up due $due', theme.colorScheme.primary),
+      _ => (
+        urgency.icon,
+        context.l10n.followUpDue(due),
+        theme.colorScheme.primary,
+      ),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,

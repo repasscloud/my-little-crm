@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../core/l10n.dart';
+
 import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../core/widgets/status_views.dart';
@@ -43,7 +46,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with L10nState {
   CrmService get service => widget.service;
   late final ShellState _state = ShellState(service);
   int _overdue = 0;
@@ -267,7 +270,7 @@ class _AppShellState extends State<AppShell> {
         final party = _state.selectedParty;
         return _panes(
           list: list,
-          placeholder: 'Select a party to see its history',
+          placeholder: l10n.selectPartyHint,
           detail: party == null
               ? null
               : _history(party, ShellDestination.parties, embedded: true),
@@ -297,7 +300,7 @@ class _AppShellState extends State<AppShell> {
         final party = _state.interactionParty;
         return _panes(
           list: list,
-          placeholder: 'Select an interaction to see it in its party history',
+          placeholder: l10n.selectInteractionHint,
           detail: party == null
               ? null
               : _history(party, ShellDestination.interactions, embedded: true),
@@ -308,17 +311,17 @@ class _AppShellState extends State<AppShell> {
   Widget _followUpIcon(IconData icon) => _overdue == 0
       ? Icon(icon)
       : Semantics(
-          label: '$_overdue overdue',
+          label: l10n.overdueCount(_overdue),
           child: ExcludeSemantics(
             child: Badge(label: Text('$_overdue'), child: Icon(icon)),
           ),
         );
 
   List<({Widget icon, String label})> get _destinations => [
-    (icon: const Icon(Icons.forum_outlined), label: 'Interactions'),
-    (icon: _followUpIcon(Icons.checklist_outlined), label: 'Follow-ups'),
-    (icon: const Icon(Icons.people_outline), label: 'Parties'),
-    (icon: const Icon(Icons.search), label: 'Search'),
+    (icon: const Icon(Icons.forum_outlined), label: l10n.navInteractions),
+    (icon: _followUpIcon(Icons.checklist_outlined), label: l10n.navFollowUps),
+    (icon: const Icon(Icons.people_outline), label: l10n.navParties),
+    (icon: const Icon(Icons.search), label: l10n.navSearch),
   ];
 
   void _select(int index) =>
@@ -402,18 +405,21 @@ class _AppShellState extends State<AppShell> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Keyboard shortcuts'),
+        title: Text(l10n.keyboardShortcuts),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (keys, action) in [
-              (shortcutHint(platform, 'N'), 'Add interaction'),
-              (shortcutHint(platform, 'F'), 'Search'),
+              (shortcutHint(platform, 'N'), l10n.addInteraction),
+              (shortcutHint(platform, 'F'), l10n.navSearch),
               (
-                '${shortcutHint(platform, '1')} to ${shortcutHint(platform, '4')}',
-                'Interactions, Follow-ups, Parties, Search',
+                l10n.shortcutRange(
+                  shortcutHint(platform, '1'),
+                  shortcutHint(platform, '4'),
+                ),
+                l10n.shortcutSections,
               ),
-              ('Esc', 'Close the editor, clear the search or the selection'),
+              ('Esc', l10n.shortcutEscape),
             ])
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -425,7 +431,7 @@ class _AppShellState extends State<AppShell> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+            child: Text(l10n.close),
           ),
         ],
       ),
@@ -462,12 +468,12 @@ class _AppShellState extends State<AppShell> {
     if (!column) return safe;
     return SideTabBar(
       tabs: [
-        for (final d in _destinations)
+        for (final (index, d) in _destinations.indexed)
           SideTab(
             icon: d.icon,
             // The side tabs read only their label, so it carries the count.
-            label: d.label == 'Follow-ups' && _overdue > 0
-                ? 'Follow-ups, $_overdue overdue'
+            label: index == ShellDestination.followUps.index && _overdue > 0
+                ? l10n.followUpsOverdue(_overdue)
                 : d.label,
           ),
       ],
@@ -499,45 +505,45 @@ class _AppShellState extends State<AppShell> {
               actions: [
                 DuoAction(
                   icon: const Icon(Icons.add),
-                  tooltip: 'Add interaction',
+                  tooltip: l10n.addInteraction,
                   systemImage: 'plus',
                   onPressed: add,
                 ),
               ],
               menu: [
                 DuoMenuItem(
-                  title: 'Export everything (JSON, not encrypted)',
+                  title: l10n.menuExportJsonLong,
                   icon: const Icon(Icons.download_outlined),
                   systemImage: 'square.and.arrow.down',
                   onSelected: () => transfer.exportEverything(context),
                 ),
                 DuoMenuItem(
-                  title: 'Export everything (PDF report)',
+                  title: l10n.menuExportPdfLong,
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   systemImage: 'doc.richtext',
                   onSelected: () => transfer.exportEverythingPdf(context),
                 ),
                 DuoMenuItem(
-                  title: 'Import an export (empty ledger only)',
+                  title: l10n.menuImportLong,
                   icon: const Icon(Icons.upload_outlined),
                   systemImage: 'square.and.arrow.up',
                   onSelected: () => transfer.importExport(context),
                 ),
                 DuoMenuItem(
-                  title: 'Back up… (whole ledger, not encrypted)',
+                  title: l10n.menuBackupLong,
                   icon: const Icon(Icons.backup_outlined),
                   systemImage: 'externaldrive',
                   onSelected: () => backup.backUp(context),
                 ),
                 DuoMenuItem(
-                  title: 'Restore from backup… (replaces this ledger)',
+                  title: l10n.menuRestoreLong,
                   icon: const Icon(Icons.settings_backup_restore),
                   systemImage: 'arrow.counterclockwise',
                   onSelected: () => backup.restore(context),
                 ),
                 if (settings != null)
                   DuoMenuItem(
-                    title: 'Settings',
+                    title: l10n.settings,
                     icon: const Icon(Icons.settings_outlined),
                     systemImage: 'gearshape',
                     onSelected: () => showSettingsDialog(context, settings),
@@ -548,7 +554,7 @@ class _AppShellState extends State<AppShell> {
               title: const Text('My Little CRM'),
               actions: [
                 PopupMenuButton<String>(
-                  tooltip: 'More options',
+                  tooltip: l10n.moreOptions,
                   onSelected: (value) => switch (value) {
                     'export' => transfer.exportEverything(context),
                     'export-pdf' => transfer.exportEverythingPdf(context),
@@ -566,7 +572,7 @@ class _AppShellState extends State<AppShell> {
                         value: 'new',
                         child: ListTile(
                           leading: const Icon(Icons.add),
-                          title: const Text('Add interaction'),
+                          title: Text(l10n.addInteraction),
                           trailing: Text(shortcutHint(platform, 'N')),
                         ),
                       ),
@@ -574,69 +580,67 @@ class _AppShellState extends State<AppShell> {
                         value: 'find',
                         child: ListTile(
                           leading: const Icon(Icons.search),
-                          title: const Text('Search'),
+                          title: Text(l10n.navSearch),
                           trailing: Text(shortcutHint(platform, 'F')),
                         ),
                       ),
                       const PopupMenuDivider(),
                     ],
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'export',
                       child: ListTile(
                         leading: Icon(Icons.download_outlined),
-                        title: Text('Export everything (JSON)'),
-                        subtitle: Text('Not encrypted'),
+                        title: Text(l10n.menuExportJson),
+                        subtitle: Text(l10n.menuExportJsonNote),
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'export-pdf',
                       child: ListTile(
                         leading: Icon(Icons.picture_as_pdf_outlined),
-                        title: Text('Export everything (PDF)'),
-                        subtitle: Text(
-                          'Readable report · not encrypted or importable',
-                        ),
+                        title: Text(l10n.menuExportPdf),
+                        subtitle: Text(l10n.menuExportPdfNote),
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'import',
                       child: ListTile(
                         leading: Icon(Icons.upload_outlined),
-                        title: Text('Import an export'),
-                        subtitle: Text('Into an empty ledger only'),
+                        title: Text(l10n.menuImport),
+                        subtitle: Text(l10n.menuImportNote),
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'backup',
                       child: ListTile(
                         leading: Icon(Icons.backup_outlined),
-                        title: Text('Back up…'),
-                        subtitle: Text('Whole ledger · not encrypted'),
+                        title: Text(l10n.menuBackup),
+                        subtitle: Text(l10n.menuBackupNote),
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'restore',
                       child: ListTile(
                         leading: Icon(Icons.settings_backup_restore),
-                        title: Text('Restore from backup…'),
-                        subtitle: Text('Replaces this ledger'),
+                        title: Text(l10n.menuRestore),
+                        subtitle: Text(l10n.menuRestoreNote),
                       ),
                     ),
                     if (settings != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'settings',
                         child: ListTile(
                           leading: Icon(Icons.settings_outlined),
-                          title: Text('Settings'),
+                          title: Text(l10n.settings),
                         ),
                       ),
                     if (hints) ...[
                       const PopupMenuDivider(),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'shortcuts',
                         child: ListTile(
                           leading: Icon(Icons.keyboard_outlined),
-                          title: Text('Keyboard shortcuts'),
+                          title: Text(l10n.keyboardShortcuts),
                         ),
                       ),
                     ],
@@ -649,10 +653,10 @@ class _AppShellState extends State<AppShell> {
           : FloatingActionButton.extended(
               onPressed: add,
               tooltip: hints
-                  ? 'Add interaction (${shortcutHint(platform, 'N')})'
+                  ? l10n.addInteractionShortcut(shortcutHint(platform, 'N'))
                   : null,
               icon: const Icon(Icons.add),
-              label: const Text('Add interaction'),
+              label: Text(l10n.addInteraction),
             ),
       body: compact
           ? _compactBody(content, column: column, selectedIndex: selectedIndex)

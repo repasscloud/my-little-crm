@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/date_format.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
@@ -20,7 +22,7 @@ class FollowUpsScreen extends StatefulWidget {
   State<FollowUpsScreen> createState() => _FollowUpsScreenState();
 }
 
-class _FollowUpsScreenState extends State<FollowUpsScreen> {
+class _FollowUpsScreenState extends State<FollowUpsScreen> with L10nState {
   FollowUpTicker? _own;
   FollowUpTicker get _ticker =>
       widget.ticker ?? (_own ??= FollowUpTicker.forService(widget.service));
@@ -44,23 +46,25 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final service = widget.service;
     final open = item.followUp!;
+    final l10n = this.l10n;
     try {
       await service.completeFollowUp(item.id, expected: open);
     } catch (error, stackTrace) {
       logError('follow_ups_screen: _complete failed', error, stackTrace);
-      _report(messenger, error, 'Could not complete follow-up.');
+      _report(messenger, l10n, error, l10n.completeFailed);
       return;
     }
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('Completed: ${item.summary}'),
+          content: Text(l10n.completedSummary(item.summary)),
           action: SnackBarAction(
-            label: 'Undo',
+            label: l10n.undo,
             // Runs even if this screen has gone; uses only captured values.
             onPressed: () => _reopen(
               messenger,
+              l10n,
               service,
               item.id,
               // Matched on due date, time and status (sameAs).
@@ -73,6 +77,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
 
   static Future<void> _reopen(
     ScaffoldMessengerState messenger,
+    AppLocalizations l10n,
     CrmService service,
     InteractionId id,
     FollowUp completed,
@@ -81,12 +86,13 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
       await service.reopenFollowUp(id, expected: completed);
     } catch (error, stackTrace) {
       logError('follow_ups_screen: _reopen failed', error, stackTrace);
-      _report(messenger, error, 'Could not reopen follow-up.');
+      _report(messenger, l10n, error, l10n.reopenFailed);
     }
   }
 
   static void _report(
     ScaffoldMessengerState messenger,
+    AppLocalizations l10n,
     Object error,
     String fallback,
   ) {
@@ -96,9 +102,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            error is FollowUpConflict
-                ? error.toString()
-                : '$fallback Please try again.',
+            error is FollowUpConflict ? l10n.followUpConflict : fallback,
           ),
         ),
       );
@@ -122,24 +126,22 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
     final snapshot = ticker.snapshot;
     if (ticker.error != null) {
       return ErrorView(
-        message: 'Could not load follow-ups. Please try again.',
+        message: l10n.loadFollowUpsFailed,
         onRetry: ticker.reload,
       );
     }
     if (snapshot == null) {
-      return const LoadingView(label: 'Loading follow-ups');
+      return LoadingView(label: l10n.loadingFollowUps);
     }
     final data = snapshot.data;
-    const allCaughtUp = EmptyView(
+    final allCaughtUp = EmptyView(
       icon: Icons.task_alt,
-      title: 'No outstanding follow-ups',
-      message:
-          "You're all caught up. Follow-ups you add to an interaction "
-          'appear here, grouped by when they are due.',
+      title: l10n.noFollowUps,
+      message: l10n.noFollowUpsBody,
     );
     if (data.items.isEmpty && data.completed.isEmpty) return allCaughtUp;
     String partyName(Interaction item) =>
-        data.partyNames[item.partyId] ?? 'Unknown party';
+        data.partyNames[item.partyId] ?? l10n.unknownParty;
     return ListView(
       // Room under the last row for the floating Add button.
       padding: const EdgeInsets.only(bottom: 96),
@@ -147,9 +149,9 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
         // The hint only shows when there are open follow-ups to remind about.
         const ReminderPermissionHint(),
         if (data.items.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(24),
-            child: Center(child: Text('No outstanding follow-ups')),
+            child: Center(child: Text(l10n.noFollowUps)),
           ),
         for (final MapEntry(key: urgency, value: items)
             in snapshot.groups.entries)
@@ -171,6 +173,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
             onOpen: (item) => _open(item, partyName(item)),
             onReopen: (item) => _reopen(
               ScaffoldMessenger.of(context),
+              l10n,
               widget.service,
               item.id,
               item.followUp!,
@@ -182,10 +185,10 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
 }
 
 extension FollowUpUrgencyLabel on FollowUpUrgency {
-  String get label => switch (this) {
-    FollowUpUrgency.overdue => 'Overdue',
-    FollowUpUrgency.today => 'Due today',
-    FollowUpUrgency.upcoming => 'Upcoming',
+  String labelIn(AppLocalizations l10n) => switch (this) {
+    FollowUpUrgency.overdue => l10n.overdue,
+    FollowUpUrgency.today => l10n.dueToday,
+    FollowUpUrgency.upcoming => l10n.upcoming,
   };
   IconData get icon => switch (this) {
     FollowUpUrgency.overdue => Icons.warning_amber_rounded,
@@ -214,7 +217,7 @@ class _SectionHeader extends StatelessWidget {
             const SizedBox(width: 8),
             Flexible(
               child: Text(
-                '${urgency.label} ($count)',
+                context.l10n.sectionCount(urgency.labelIn(context.l10n), count),
                 style: theme.textTheme.titleSmall?.copyWith(color: color),
               ),
             ),
@@ -254,7 +257,7 @@ class _FollowUpTile extends StatelessWidget {
           ? Icon(
               Icons.warning_amber_rounded,
               color: theme.colorScheme.error,
-              semanticLabel: 'Overdue',
+              semanticLabel: context.l10n.overdue,
             )
           : null,
       title: Text(partyName, style: theme.textTheme.titleMedium),
@@ -267,7 +270,7 @@ class _FollowUpTile extends StatelessWidget {
           ),
           Text(
             // The word "Overdue" carries the state, not just the colour.
-            overdue ? 'Overdue · was due $due' : 'Due $due',
+            overdue ? context.l10n.overdueWasDue(due) : context.l10n.dueAt(due),
             style: theme.textTheme.labelMedium?.copyWith(
               color: overdue ? theme.colorScheme.error : null,
               fontWeight: overdue ? FontWeight.w600 : null,
@@ -276,7 +279,7 @@ class _FollowUpTile extends StatelessWidget {
         ],
       ),
       trailing: IconButton(
-        tooltip: 'Complete follow-up',
+        tooltip: context.l10n.completeFollowUp,
         icon: const Icon(Icons.check_circle_outline),
         onPressed: () => onComplete(item),
       ),
@@ -306,7 +309,7 @@ class _RecentlyCompleted extends StatelessWidget {
       leading: const Icon(Icons.task_alt),
       title: Semantics(
         header: true,
-        child: Text('Recently completed (${items.length})'),
+        child: Text(context.l10n.recentlyCompleted(items.length)),
       ),
       children: [
         for (final item in items)
@@ -318,13 +321,16 @@ class _RecentlyCompleted extends StatelessWidget {
               children: [
                 Text(item.summary),
                 Text(
-                  'Completed · was due '
-                  '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}',
+                  context.l10n.completedWasDue(
+                    item.followUp!.hasTime
+                        ? format.dateTime(item.followUp!.dueAt)
+                        : format.date(item.followUp!.dueAt),
+                  ),
                 ),
               ],
             ),
             trailing: IconButton(
-              tooltip: 'Reopen follow-up',
+              tooltip: context.l10n.reopenFollowUp,
               icon: const Icon(Icons.undo),
               onPressed: () => onReopen(item),
             ),

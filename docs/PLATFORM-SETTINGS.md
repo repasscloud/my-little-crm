@@ -366,6 +366,12 @@ notification identity.
 | 3 | Fixed-width UTC timestamps |
 | 4 | `follow_up_has_time` and the home-list and follow-up indexes |
 | 5 | `follow_up_completed_at` and the `interactions_follow_up_completed` index (#101) |
+| 6 | `attachments` (name, size, order) and `attachment_chunks` (contents) |
+
+**Schema 6:** attachment contents are stored in 512 KB pieces, because
+Android cannot read a row larger than about 2 MB. `attachment_chunks` has no
+foreign key on purpose: deleting an interaction keeps its contents so that
+Undo works. Contents that nothing uses are removed when the app next starts.
 
 **Schema 5:** `follow_up_completed_at` is the fixed-width UTC time a
 follow-up was marked completed.

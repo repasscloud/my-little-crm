@@ -53,6 +53,9 @@ class LocalLedgerBackup implements LedgerBackup {
       final int parties;
       final int interactions;
       try {
+        // Files of deleted records wait here for an undo or the next start;
+        // leave them, and every trace of them, out of the backup.
+        if (await copy.purgeAttachmentContents() > 0) await copy.compact();
         final (p, i) = await copy.snapshot();
         parties = p.length;
         interactions = i.length;
@@ -178,6 +181,7 @@ class LocalLedgerBackup implements LedgerBackup {
       try {
         await opened.checkIntegrity();
         await opened.checkSchema();
+        await opened.checkAttachments();
         await opened.checkWritable();
       } on Object catch (error, stackTrace) {
         logError('Restore: the database is not usable', error, stackTrace);

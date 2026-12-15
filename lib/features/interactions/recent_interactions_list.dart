@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/reveal_selected.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_views.dart';
@@ -31,7 +33,8 @@ class RecentInteractionsList extends StatefulWidget {
   State<RecentInteractionsList> createState() => _RecentInteractionsListState();
 }
 
-class _RecentInteractionsListState extends State<RecentInteractionsList> {
+class _RecentInteractionsListState extends State<RecentInteractionsList>
+    with L10nState {
   final List<InteractionEntry> _entries = [];
   bool _loading = false;
   bool _hasMore = true;
@@ -80,7 +83,7 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
       if (mounted && generation == _generation) {
         setState(() {
           _loading = false;
-          _error = 'Could not load interactions. Please try again.';
+          _error = l10n.loadInteractionsFailed;
         });
       }
     }
@@ -135,20 +138,18 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
       case 'error':
         return ErrorView(message: _error!, onRetry: _reload);
       case 'loading':
-        return const LoadingView(label: 'Loading interactions');
+        return LoadingView(label: l10n.loadingInteractions);
       case 'empty':
         return EmptyView(
           icon: Icons.forum_outlined,
-          title: 'No interactions yet',
-          message:
-              'Record a call, email or visit, with any promise or follow-up '
-              'that came out of it.',
+          title: l10n.noInteractionsYet,
+          message: l10n.noInteractionsYetBody,
           action: widget.onCreate == null
               ? null
               : FilledButton.icon(
                   onPressed: widget.onCreate,
                   icon: const Icon(Icons.add),
-                  label: const Text('Record your first interaction'),
+                  label: Text(l10n.recordFirst),
                 ),
         );
     }
@@ -178,20 +179,17 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: AppSpace.s,
                   children: [
-                    const ErrorText("Couldn't load more"),
-                    TextButton(
-                      onPressed: _retryMore,
-                      child: const Text('Retry'),
-                    ),
+                    ErrorText(l10n.loadMoreFailed),
+                    TextButton(onPressed: _retryMore, child: Text(l10n.retry)),
                   ],
                 ),
               );
             }
             // Also covers a first page too short to scroll.
             WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
-            return const Padding(
+            return Padding(
               padding: EdgeInsets.all(AppSpace.l),
-              child: LoadingView(label: 'Loading more interactions'),
+              child: LoadingView(label: l10n.loadingMoreInteractions),
             );
           }
           final entry = _entries[index];

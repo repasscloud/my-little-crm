@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite_common/sqlite_api.dart';
 
@@ -10,7 +12,7 @@ import 'database_opener_io.dart'
 class AppDatabase {
   AppDatabase._(this._database, {this.filePath, this.useFfi = false});
 
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
 
   /// Replaced only by [replaceFile] (backup restore, #44).
   Database _database;
@@ -68,6 +70,7 @@ class AppDatabase {
         if (oldVersion < 3) await _normalizeTimestamps(db);
         if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
         if (oldVersion < 5) await _addFollowUpCompletedAt(db);
+        if (oldVersion < 6) await _addAttachments(db);
       },
     ),
   );
@@ -178,6 +181,8 @@ class AppDatabase {
           'parties',
           'interactions',
           'interaction_references',
+          'attachments',
+          'attachment_chunks',
         ]) {
           final columns = [
             for (final column in await transaction.rawQuery(
@@ -364,11 +369,34 @@ class AppDatabase {
     await _addUnicodeSearchColumns(database);
     await _addFollowUpTimeAndIndexes(database);
     await _addFollowUpCompletedAt(database);
+    await _addAttachments(database);
   }
 
   /// Test-only failure injection inside a schema migration.
   @visibleForTesting
   static void Function(String point)? debugMigrationFailpoint;
+
+  /// Schema 6: files attached to interactions.
+  ///
+  /// `attachments` describes each file and goes with its interaction.
+  /// `attachment_chunks` holds the contents in pieces, because Android can't
+  /// read a row over about 2 MB. It deliberately has no foreign key: contents
+  /// stay behind when an interaction is deleted, so undo works without
+  /// holding files in memory, and [purgeAttachmentContents] drops them later.
+  /// Keeping files in the database means backups, restores, rollbacks and
+  /// pre-upgrade copies always include them.
+  static Future<void> _addAttachments(Database database) async {
+    await database.execute(
+      'CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, interaction_id TEXT NOT NULL REFERENCES interactions(id) ON DELETE CASCADE, name TEXT NOT NULL, size INTEGER NOT NULL, added_at TEXT NOT NULL)',
+    );
+    debugMigrationFailpoint?.call('v6-attachments-added');
+    await database.execute(
+      'CREATE TABLE IF NOT EXISTS attachment_chunks (attachment_id TEXT NOT NULL, seq INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (attachment_id, seq))',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS attachments_interaction ON attachments(interaction_id)',
+    );
+  }
 
   /// Schema 5: when a follow-up was completed (#101). Follow-ups completed
   /// earlier keep NULL: the time was never recorded, so none is invented.
@@ -694,7 +722,7 @@ class AppDatabase {
       limit: 1,
     );
     if (clash.isNotEmpty) {
-      throw StateError(undoNameClashMessage(clash.single['name']! as String));
+      throw UndoNameClash(clash.single['name']! as String);
     }
   }
 
@@ -778,6 +806,7 @@ class AppDatabase {
       });
       debugFailpoint?.call('reference-written');
     }
+    await _writeAttachments(transaction, item);
     final createdAt = await transaction.query(
       'interactions',
       columns: ['created_at'],
@@ -869,37 +898,27 @@ class AppDatabase {
         }
       });
 
-  Future<Interaction> _write(Transaction transaction, Interaction input) async {
+  /// Creates the interaction, or changes it in place if it exists. Never
+  /// `INSERT OR REPLACE`: that deletes the old row first, which would cascade
+  /// to the attachments.
+  Future<Interaction> _write(Transaction transaction, Interaction item) async {
     final existing = await transaction.query(
       'interactions',
-      columns: ['created_at'],
+      columns: ['id'],
       where: 'id = ?',
-      whereArgs: [input.id],
-    );
-    final item = existing.isEmpty
-        ? input
-        : input.copyWith(
-            createdAt: DateTime.parse(existing.single['created_at'] as String),
-          );
-    await transaction.delete(
-      'interaction_references',
-      where: 'interaction_id = ?',
       whereArgs: [item.id],
     );
-    return _insertInteraction(
-      transaction,
-      item,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    return existing.isEmpty
+        ? _insertInteraction(transaction, item)
+        : _update(transaction, item);
   }
 
-  /// Inserts an interaction and its references. Without [conflictAlgorithm]
-  /// an existing ID (or a repeated reference) throws.
+  /// Inserts an interaction with its references and attachments. An existing
+  /// ID (or a repeated reference) throws.
   Future<Interaction> _insertInteraction(
     Transaction transaction,
-    Interaction item, {
-    ConflictAlgorithm? conflictAlgorithm,
-  }) async {
+    Interaction item,
+  ) async {
     await transaction.insert('interactions', {
       'id': item.id,
       'party_id': item.partyId,
@@ -917,7 +936,7 @@ class AppDatabase {
       'follow_up_status': item.followUp?.status.name,
       'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
       'follow_up_completed_at': _optionalUtc(item.followUpCompletedAt),
-    }, conflictAlgorithm: conflictAlgorithm);
+    });
     for (final reference in item.referenceNumbers) {
       await transaction.insert('interaction_references', {
         'interaction_id': item.id,
@@ -926,7 +945,114 @@ class AppDatabase {
       });
       debugFailpoint?.call('reference-written');
     }
+    await _writeAttachments(transaction, item);
     return item;
+  }
+
+  /// Small enough for Android's 2 MB cursor window.
+  static const _chunkBytes = 512 * 1024;
+
+  /// Makes the stored attachments of [item] match its list: removes the ones
+  /// it no longer has and adds new ones, whose contents must already be
+  /// stored (see [putAttachmentContent]).
+  Future<void> _writeAttachments(
+    Transaction transaction,
+    Interaction item,
+  ) async {
+    final stored = {
+      for (final row in await transaction.query(
+        'attachments',
+        columns: ['id'],
+        where: 'interaction_id = ?',
+        whereArgs: [item.id],
+      ))
+        row['id']! as String,
+    };
+    final wanted = {for (final a in item.attachments) a.id};
+    for (final id in stored.difference(wanted)) {
+      await transaction.delete('attachments', where: 'id = ?', whereArgs: [id]);
+    }
+    for (final attachment in item.attachments) {
+      if (stored.contains(attachment.id)) continue;
+      final contents = await transaction.query(
+        'attachment_chunks',
+        columns: ['seq'],
+        where: 'attachment_id = ?',
+        whereArgs: [attachment.id],
+        limit: 1,
+      );
+      if (contents.isEmpty) throw StateError(attachmentMissingMessage);
+      await transaction.insert('attachments', {
+        'id': attachment.id,
+        'interaction_id': item.id,
+        'name': attachment.name,
+        'size': attachment.size,
+        'added_at': _utc(attachment.addedAt),
+      });
+      debugFailpoint?.call('attachment-written');
+    }
+  }
+
+  /// Stores the contents of a new attachment, all or nothing.
+  Future<void> putAttachmentContent(AttachmentId id, Uint8List bytes) =>
+      _database.transaction((transaction) async {
+        var seq = 0;
+        var start = 0;
+        // At least one piece, so an empty file has contents too.
+        do {
+          final end = (start + _chunkBytes).clamp(0, bytes.length);
+          await transaction.insert('attachment_chunks', {
+            'attachment_id': id,
+            'seq': seq++,
+            'data': Uint8List.sublistView(bytes, start, end),
+          });
+          start = end;
+        } while (start < bytes.length);
+      });
+
+  /// The contents of an attachment, read one piece at a time; null if none.
+  Future<Uint8List?> attachmentContent(AttachmentId id) =>
+      _database.transaction((transaction) async {
+        final pieces = BytesBuilder(copy: false);
+        for (var seq = 0; ; seq++) {
+          final rows = await transaction.query(
+            'attachment_chunks',
+            columns: ['data'],
+            where: 'attachment_id = ? AND seq = ?',
+            whereArgs: [id, seq],
+          );
+          if (rows.isEmpty) return seq == 0 ? null : pieces.takeBytes();
+          pieces.add(rows.single['data']! as Uint8List);
+        }
+      });
+
+  /// Drops contents no interaction lists any more. Returns how many files.
+  Future<int> purgeAttachmentContents() =>
+      _database.transaction((transaction) async {
+        const orphaned = 'attachment_id NOT IN (SELECT id FROM attachments)';
+        final files = await transaction.rawQuery(
+          'SELECT COUNT(DISTINCT attachment_id) AS n FROM attachment_chunks '
+          'WHERE $orphaned',
+        );
+        await transaction.delete('attachment_chunks', where: orphaned);
+        return files.single['n']! as int;
+      });
+
+  /// Rewrites the file without its free pages, so dropped contents are really
+  /// gone from it (backups).
+  Future<void> compact() => _database.execute('VACUUM');
+
+  /// Throws a [StateError] unless every attachment's contents are complete.
+  Future<void> checkAttachments() async {
+    final broken = await _database.rawQuery('''SELECT a.id FROM attachments a
+      LEFT JOIN attachment_chunks c ON c.attachment_id = a.id
+      GROUP BY a.id
+      HAVING COUNT(c.seq) = 0 OR MAX(c.seq) + 1 != COUNT(c.seq)
+        OR SUM(LENGTH(c.data)) != a.size
+      LIMIT 1''');
+    if (broken.isNotEmpty) {
+      throw StateError('An attached file is missing or incomplete');
+    }
   }
 
   Future<Interaction?> getInteraction(InteractionId id) async {
@@ -1162,14 +1288,15 @@ class AppDatabase {
             as String,
       );
 
-  /// Builds interactions from rows, loading all their references in batched
-  /// queries instead of one query per row.
+  /// Builds interactions from rows, loading all their references and
+  /// attachments in batched queries instead of queries per row.
   Future<List<Interaction>> _load(
     List<Map<String, Object?>> rows, [
     DatabaseExecutor? executor,
   ]) async {
     final ids = [for (final row in rows) row['id']! as String];
     final references = <String, List<String>>{};
+    final attachments = <String, List<Attachment>>{};
     const chunk = 500;
     for (var start = 0; start < ids.length; start += chunk) {
       final slice = ids.sublist(start, (start + chunk).clamp(0, ids.length));
@@ -1185,10 +1312,30 @@ class AppDatabase {
           row['value']! as String,
         );
       }
+      for (final row in await (executor ?? _database).query(
+        'attachments',
+        where:
+            'interaction_id IN (${List.filled(slice.length, '?').join(', ')})',
+        whereArgs: slice,
+        orderBy: 'interaction_id, added_at, name, id',
+      )) {
+        (attachments[row['interaction_id']! as String] ??= []).add(
+          Attachment(
+            id: row['id']! as String,
+            name: row['name']! as String,
+            size: row['size']! as int,
+            addedAt: DateTime.parse(row['added_at']! as String).toUtc(),
+          ),
+        );
+      }
     }
     return [
       for (final row in rows)
-        _fromRow(row, references[row['id']! as String] ?? const []),
+        _fromRow(
+          row,
+          references[row['id']! as String] ?? const [],
+          attachments[row['id']! as String] ?? const [],
+        ),
     ];
   }
 
@@ -1200,7 +1347,11 @@ class AppDatabase {
   Future<Interaction> _interaction(Map<String, Object?> row) async =>
       (await _load([row])).single;
 
-  Interaction _fromRow(Map<String, Object?> row, List<String> references) {
+  Interaction _fromRow(
+    Map<String, Object?> row,
+    List<String> references,
+    List<Attachment> attachments,
+  ) {
     final id = row['id']! as String;
     final dueAt = row['follow_up_due_at'] as String?;
     final status = row['follow_up_status'] as String?;
@@ -1214,6 +1365,7 @@ class AppDatabase {
       contactName: row['contact_name'] as String?,
       referenceNumbers: List.unmodifiable(references),
       commitment: row['commitment'] as String?,
+      attachments: List.unmodifiable(attachments),
       followUp: dueAt == null
           ? null
           : FollowUp(

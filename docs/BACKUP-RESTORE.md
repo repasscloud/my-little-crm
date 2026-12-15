@@ -26,7 +26,7 @@ A standard ZIP archive with exactly two entries:
   "format": "my-little-crm-backup",
   "formatVersion": 1,
   "encrypted": false,
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "appVersion": "1.1.2+18",
   "createdAt": "2026-12-01T09:30:00.000Z",
   "counts": {"parties": 2, "interactions": 3},
@@ -42,6 +42,12 @@ A standard ZIP archive with exactly two entries:
 
 Because it is a plain ZIP, the snapshot can be taken out with any unzip
 tool and opened with `sqlite3` if the app is ever unavailable.
+
+Attached files are part of the snapshot (the `attachments` and
+`attachment_chunks` tables), so a backup with many files is large. It is
+built in memory, so a ledger with hundreds of megabytes of files may be more
+than a phone can back up. Contents that no interaction uses any more are left
+out, and a restore checks that every attachment is complete.
 
 ## Making a backup
 

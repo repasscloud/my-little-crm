@@ -1,0 +1,671 @@
+{
+  "@@locale": "en",
+  "cancel": "Cancel",
+  "close": "Close",
+  "done": "Done",
+  "undo": "Undo",
+  "undone": "Undone",
+  "undoFailed": "Could not undo. Please try again.",
+  "retry": "Retry",
+  "tryAgain": "Try again",
+  "error": "Error",
+  "loading": "Loading",
+  "openingRecords": "Opening your records",
+  "startupFailed": "My Little CRM could not open your records. Nothing has been changed or deleted. Please try again.",
+  "demoBanner": "Demo Mode: This is a temporary demonstration of My Little CRM. Any changes you make will be discarded when you refresh or close this page.",
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "tomorrow": "Tomorrow",
+  "methodPhone": "Phone",
+  "methodEmail": "Email",
+  "methodSms": "SMS",
+  "methodLetter": "Letter",
+  "methodChat": "Chat",
+  "methodOther": "Other",
+  "statusOpen": "Open",
+  "statusCompleted": "Completed",
+  "navInteractions": "Interactions",
+  "navFollowUps": "Follow-ups",
+  "navParties": "Parties",
+  "navSearch": "Search",
+  "overdueCount": "{count} overdue",
+  "@overdueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "followUpsOverdue": "Follow-ups, {count} overdue",
+  "@followUpsOverdue": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addInteraction": "Add interaction",
+  "addInteractionShortcut": "Add interaction ({keys})",
+  "@addInteractionShortcut": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "moreOptions": "More options",
+  "selectPartyHint": "Select a party to see its history",
+  "selectInteractionHint": "Select an interaction to see it in its party history",
+  "keyboardShortcuts": "Keyboard shortcuts",
+  "shortcutRange": "{first} to {last}",
+  "@shortcutRange": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "shortcutSections": "Interactions, Follow-ups, Parties, Search",
+  "shortcutEscape": "Close the editor, clear the search or the selection",
+  "menuExportJson": "Export everything (JSON)",
+  "menuExportJsonNote": "Not encrypted",
+  "menuExportJsonLong": "Export everything (JSON, not encrypted)",
+  "menuExportPdf": "Export everything (PDF)",
+  "menuExportPdfNote": "Readable report · not encrypted or importable",
+  "menuExportPdfLong": "Export everything (PDF report)",
+  "menuImport": "Import an export",
+  "menuImportNote": "Into an empty ledger only",
+  "menuImportLong": "Import an export (empty ledger only)",
+  "menuBackup": "Back up…",
+  "menuBackupNote": "Whole ledger · not encrypted",
+  "menuBackupLong": "Back up… (whole ledger, not encrypted)",
+  "menuRestore": "Restore from backup…",
+  "menuRestoreNote": "Replaces this ledger",
+  "menuRestoreLong": "Restore from backup… (replaces this ledger)",
+  "settings": "Settings",
+  "settingsLanguage": "Language",
+  "settingsLanguageSystem": "Same as device",
+  "settingsReminderDetails": "Show details in reminders",
+  "settingsReminderDetailsNote": "Party name and summary",
+  "settingsReminderHelp": "Reminders can appear on the lock screen. When this is off, they say only \"Follow-up due\". Reminders already shown keep the text they had.",
+  "settingsSaveFailed": "Couldn't save this setting. It applies until the app closes.",
+  "newInteraction": "New interaction",
+  "editInteraction": "Edit interaction",
+  "partyField": "Company or person",
+  "partyFieldHelp": "Change this to move the interaction to another party",
+  "partyRequired": "Enter a company or person",
+  "summaryField": "What was discussed?",
+  "summaryRequired": "Enter a discussion summary",
+  "methodField": "Method",
+  "contactField": "Contact name (optional)",
+  "referencesField": "Reference numbers (comma separated)",
+  "commitmentField": "Agreement or promise (optional)",
+  "occurredAt": "Occurred: {when}",
+  "@occurredAt": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "futureDateHint": "This date is in the future. You can still save it.",
+  "addFollowUpDate": "Add follow-up date",
+  "followUpAt": "Follow-up: {when}",
+  "@followUpAt": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "changeDueTime": "Change due time",
+  "addDueTime": "Add due time (optional)",
+  "removeTime": "Remove time",
+  "removeFollowUp": "Remove follow-up",
+  "followUpBeforeHint": "The follow-up is before the interaction date.",
+  "noTimeHint": "Without a time, it is due by the end of that day.",
+  "completedHint": "This follow-up is completed. Choose a date to reopen it.",
+  "saveInteraction": "Save interaction",
+  "deleteInteraction": "Delete interaction",
+  "save": "Save",
+  "followUp": "Follow-up",
+  "discardTitle": "Discard changes?",
+  "discardBody": "Your changes to this interaction are not saved.",
+  "keepEditing": "Keep editing",
+  "discard": "Discard",
+  "saveFailed": "Could not save. Please try again.",
+  "interactionGone": "This interaction was deleted, so the change was not saved.",
+  "deleteInteractionTitle": "Delete this interaction?",
+  "deleteInteractionBody": "It will be removed from the party history and from search.",
+  "delete": "Delete",
+  "interactionDeleted": "Interaction deleted",
+  "restoreInteractionFailed": "Could not restore the interaction.",
+  "deleteFailed": "Could not delete. Please try again.",
+  "attachments": "Attachments",
+  "attachFile": "Attach files",
+  "attachmentTooLarge": "{name} is larger than 25 MB, so it was not attached.",
+  "@attachmentTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachFailed": "Could not attach the file. Please try again.",
+  "attachmentOpen": "Open {name}",
+  "@attachmentOpen": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentOpenFailed": "Could not open {name}. Try saving a copy instead.",
+  "@attachmentOpenFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentSaveCopy": "Save a copy of {name}",
+  "@attachmentSaveCopy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentSaved": "Saved a copy of {name}",
+  "@attachmentSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentSaveFailed": "Could not save the file. Please try again.",
+  "attachmentRemove": "Remove {name}",
+  "@attachmentRemove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentCount": "{count, plural, =1{1 attachment} other{{count} attachments}}",
+  "@attachmentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentMissing": "An attached file is no longer available.",
+  "exportNoAttachments": "Attached files are not included. Use \"Back up…\" to keep them.",
+  "interactionCount": "{count, plural, =1{1 interaction} other{{count} interactions}}",
+  "@interactionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "partyCount": "{count, plural, =1{1 party} other{{count} parties}}",
+  "@partyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "loadingInteractions": "Loading interactions",
+  "loadInteractionsFailed": "Could not load interactions. Please try again.",
+  "noInteractionsYet": "No interactions yet",
+  "noInteractionsYetBody": "Record a call, email or visit, with any promise or follow-up that came out of it.",
+  "recordFirst": "Record your first interaction",
+  "loadMoreFailed": "Couldn't load more",
+  "loadingMoreInteractions": "Loading more interactions",
+  "followUpCompletedDue": "Follow-up completed (due {when})",
+  "@followUpCompletedDue": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "followUpOverdueDue": "Follow-up overdue (was due {when})",
+  "@followUpOverdueDue": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "followUpDue": "Follow-up due {when}",
+  "@followUpDue": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "overdue": "Overdue",
+  "dueToday": "Due today",
+  "upcoming": "Upcoming",
+  "sectionCount": "{section} ({count})",
+  "@sectionCount": {
+    "placeholders": {
+      "section": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "overdueWasDue": "Overdue · was due {when}",
+  "@overdueWasDue": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "dueAt": "Due {when}",
+  "@dueAt": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "completedWasDue": "Completed · was due {when}",
+  "@completedWasDue": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "completeFollowUp": "Complete follow-up",
+  "reopenFollowUp": "Reopen follow-up",
+  "completeFailed": "Could not complete follow-up. Please try again.",
+  "reopenFailed": "Could not reopen follow-up. Please try again.",
+  "completedSummary": "Completed: {summary}",
+  "@completedSummary": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "followUpConflict": "This follow-up was changed or deleted in the meantime. Nothing was changed.",
+  "loadFollowUpsFailed": "Could not load follow-ups. Please try again.",
+  "loadingFollowUps": "Loading follow-ups",
+  "noFollowUps": "No outstanding follow-ups",
+  "noFollowUpsBody": "You're all caught up. Follow-ups you add to an interaction appear here, grouped by when they are due.",
+  "unknownParty": "Unknown party",
+  "recentlyCompleted": "Recently completed ({count})",
+  "@recentlyCompleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filterParties": "Filter parties",
+  "clearFilter": "Clear filter",
+  "loadPartiesFailed": "Could not load parties. Please try again.",
+  "loadingParties": "Loading parties",
+  "noPartiesYet": "No parties yet",
+  "noPartiesYetBody": "A party is a company or person you deal with. It appears here when you record an interaction with it.",
+  "noPartiesMatch": "No parties match \"{filter}\".",
+  "@noPartiesMatch": {
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "lastContact": "Last contact {when}",
+  "@lastContact": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "noInteractions": "No interactions",
+  "deleteNamed": "Delete {name}",
+  "@deleteNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deletePartyTitle": "Delete \"{name}\"?",
+  "@deletePartyTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteEmptyPartyBody": "This party has no interactions. This cannot be undone.",
+  "deleteParty": "Delete party",
+  "partyKept": "{name} has interactions now, so it was kept.",
+  "@partyKept": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deletedNamed": "Deleted {name}",
+  "@deletedNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deletePartyEmptyUndo": "This party has no interactions. You can undo this for a few seconds.",
+  "deletePartyUndo": "This also deletes {interactions}. You can undo this for a few seconds.",
+  "@deletePartyUndo": {
+    "placeholders": {
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "deletePartyAnd": "Delete party and {count}",
+  "@deletePartyAnd": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "rename": "Rename",
+  "renameParty": "Rename party",
+  "renamedTo": "Renamed to {name}",
+  "@renamedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "renameFailed": "Could not rename. Please try again.",
+  "partyExistsTitle": "\"{name}\" already exists",
+  "@partyExistsTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "partyExistsBody": "Merge \"{source}\" into \"{target}\" instead? All of its interactions will move there.",
+  "@partyExistsBody": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "merge": "Merge",
+  "mergeInto": "Merge into another party",
+  "noMergeTarget": "There is no other party to merge into.",
+  "mergeFailed": "Could not merge. Please try again.",
+  "mergeTitle": "Merge into \"{target}\"?",
+  "@mergeTitle": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "mergeBody": "{interactions} will move from \"{source}\" to \"{target}\", and \"{source}\" will be removed.",
+  "@mergeBody": {
+    "placeholders": {
+      "interactions": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "mergedInto": "Merged into {name}",
+  "@mergedInto": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mergePickTitle": "Merge \"{name}\" into…",
+  "@mergePickTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findParty": "Find a party",
+  "partyActions": "Party actions",
+  "exportHistory": "Export history",
+  "exportFormat": "Export {format}",
+  "@exportFormat": {
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "creatingPdf": "Creating PDF…",
+  "historyExported": "History exported",
+  "exportHistoryFailed": "Could not export history. Please try again.",
+  "loadHistoryFailed": "Could not load history. Please try again.",
+  "loadingHistory": "Loading history",
+  "emptyHistory": "No interactions with this party",
+  "emptyHistoryBody": "Interactions recorded with this party, or moved to it, appear here.",
+  "edit": "Edit",
+  "undoNameClash": "Can't undo: a party named \"{name}\" exists now.",
+  "@undoNameClash": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "undoChanged": "Can't undo: some of these records have changed since.",
+  "searchField": "Search conversations",
+  "searching": "Searching",
+  "searchTitle": "Search your records",
+  "searchBody": "Search by party, contact, summary or reference number.",
+  "searchCleared": "Search cleared. Type to search again.",
+  "noMatches": "No matches",
+  "noMatchesBody": "Nothing matches \"{query}\". Check the spelling or try fewer words.",
+  "@noMatchesBody": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "searchFailed": "Could not search. Please try again.",
+  "searchMoreFailed": "Could not load more results.",
+  "loadingMoreResults": "Loading more results",
+  "reminderTitle": "Follow-up due",
+  "reminderBody": "Open My Little CRM to see details.",
+  "reminderGone": "That follow-up no longer exists.",
+  "remindersOff": "Reminders are off. Allow notifications to be reminded when follow-ups are due. If you have turned them off, turn them on again in Settings.",
+  "notNow": "Not now",
+  "allowNotifications": "Allow notifications",
+  "backupUnavailable": "Backup and restore are not available in the demo.",
+  "backupNotice": "The backup holds your whole ledger. It is NOT encrypted: anyone who can open the file can read your records. Keep it somewhere you trust.",
+  "backupTitle": "Back up everything?",
+  "backupAction": "Create unencrypted backup",
+  "creatingBackup": "Creating backup…",
+  "saveBackup": "Save backup",
+  "backupSaved": "Backup saved (not encrypted)",
+  "backupFailed": "Could not create the backup. Please try again.",
+  "chooseBackup": "Choose a My Little CRM backup",
+  "restoreFailed": "Could not restore. Please try again.",
+  "restoreTitle": "Restore this backup?",
+  "restoreBody": "Backup from {when}: {parties} and {interactions}.\n\nIt replaces everything in this ledger. The current ledger is kept as a copy beside it first.",
+  "@restoreBody": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      },
+      "parties": {
+        "type": "String"
+      },
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreAction": "Replace and restore",
+  "restoring": "Checking and restoring…",
+  "restored": "Restored {parties} and {interactions}",
+  "@restored": {
+    "placeholders": {
+      "parties": {
+        "type": "String"
+      },
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "notRestored": "Not restored: {reason}",
+  "@notRestored": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreUnchanged": "Could not restore. Your ledger was not changed.",
+  "notABackup": "This file is not a My Little CRM backup.",
+  "backupDamaged": "This backup file is incomplete or damaged.",
+  "backupNewer": "This backup was made by a newer version of My Little CRM.",
+  "exportNotice": "The file contains every party and interaction as plain, readable JSON. It is NOT encrypted: anyone who can open the file can read your records. Keep it somewhere you trust.",
+  "exportTitle": "Export everything?",
+  "exportAction": "Export unencrypted file",
+  "saveExport": "Save unencrypted export",
+  "exported": "Exported {parties} and {interactions} (not encrypted)",
+  "@exported": {
+    "placeholders": {
+      "parties": {
+        "type": "String"
+      },
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFailed": "Could not export. Please try again.",
+  "exportPdfTitle": "Export everything as PDF?",
+  "exportPdfAction": "Create PDF report",
+  "creatingPdfReport": "Creating PDF report…",
+  "createPdfFailed": "Could not create the PDF. Please try again.",
+  "savePdfReport": "Save PDF report",
+  "savedPdfReport": "Saved PDF report (not encrypted, not importable)",
+  "savePdfFailed": "Could not save the PDF. Please try again.",
+  "chooseExport": "Choose an \"Export everything\" file",
+  "importFailed": "Could not import. Please try again.",
+  "importTitle": "Import this export?",
+  "importBody": "Add {parties} and {interactions} to this empty ledger?",
+  "@importBody": {
+    "placeholders": {
+      "parties": {
+        "type": "String"
+      },
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "importAction": "Import",
+  "imported": "Imported {parties} and {interactions}",
+  "@imported": {
+    "placeholders": {
+      "parties": {
+        "type": "String"
+      },
+      "interactions": {
+        "type": "String"
+      }
+    }
+  },
+  "ledgerNotEmpty": "Import only works on an empty ledger. Delete existing records first.",
+  "invalidJson": "This file is not valid JSON.",
+  "notAnExport": "This file is not a My Little CRM \"Export everything\" file.",
+  "exportNewer": "This export was made by a newer version of My Little CRM.",
+  "saveHistory": "Save communication history",
+  "pdfUnsupportedText": "PDF export cannot safely display every character in this history. Choose JSON instead.",
+  "pdfAffected": "Affected: {names}.",
+  "@pdfAffected": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfAndMore": "{names} and {count} more",
+  "@pdfAndMore": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfTooLong": "The history of \"{name}\" needs more than {pages} PDF pages, so no file was saved. Choose JSON instead.",
+  "@pdfTooLong": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNotice": "This PDF is a readable report. It is NOT encrypted: anyone who can open the file can read your records. It cannot be imported; only the JSON \"Export everything\" file can be imported.",
+  "pdfReportTitle": "My Little CRM - ledger report",
+  "pdfGenerated": "Generated {when}",
+  "@pdfGenerated": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfContents": "Contents",
+  "pdfNoInteractions": "No interactions recorded.",
+  "pdfContact": "Contact",
+  "pdfReferences": "References",
+  "pdfCommitment": "Commitment",
+  "pdfRecord": "Record",
+  "pdfCreated": "Created",
+  "reminderChannel": "Follow-up reminders",
+  "reminderChannelNote": "Reminders when a follow-up is due"
+}

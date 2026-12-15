@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
 import '../../core/theme/app_theme.dart';
@@ -35,7 +37,7 @@ class PartyListScreen extends StatefulWidget {
   State<PartyListScreen> createState() => _PartyListScreenState();
 }
 
-class _PartyListScreenState extends State<PartyListScreen> {
+class _PartyListScreenState extends State<PartyListScreen> with L10nState {
   CrmService get service => widget.service;
   final _filter = TextEditingController();
   Timer? _debounce;
@@ -94,18 +96,16 @@ class _PartyListScreenState extends State<PartyListScreen> {
         await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text('Delete "${party.name}"?'),
-            content: const Text(
-              'This party has no interactions. This cannot be undone.',
-            ),
+            title: Text(l10n.deletePartyTitle(party.name)),
+            content: Text(l10n.deleteEmptyPartyBody),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(l10n.cancel),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Delete party'),
+                child: Text(l10n.deleteParty),
               ),
             ],
           ),
@@ -115,14 +115,14 @@ class _PartyListScreenState extends State<PartyListScreen> {
     try {
       // An interaction may have been added since the list loaded.
       if (await service.partyInteractionCount(party.id) > 0) {
-        _message('${party.name} has interactions now, so it was kept.');
+        _message(l10n.partyKept(party.name));
         _refresh();
         return;
       }
       await service.deleteParty(party.id);
-      _message('Deleted ${party.name}');
+      _message(l10n.deletedNamed(party.name));
     } catch (_) {
-      _message('Could not delete. Please try again.');
+      _message(l10n.deleteFailed);
     }
   }
 
@@ -147,13 +147,13 @@ class _PartyListScreenState extends State<PartyListScreen> {
           controller: _filter,
           onChanged: _onFilterChanged,
           decoration: InputDecoration(
-            labelText: 'Filter parties',
+            labelText: l10n.filterParties,
             prefixIcon: const Icon(Icons.filter_list),
             border: const OutlineInputBorder(),
             suffixIcon: _filter.text.isEmpty
                 ? null
                 : IconButton(
-                    tooltip: 'Clear filter',
+                    tooltip: l10n.clearFilter,
                     icon: const Icon(Icons.clear),
                     onPressed: _clearFilter,
                   ),
@@ -171,28 +171,26 @@ class _PartyListScreenState extends State<PartyListScreen> {
       if (snapshot.hasError) {
         body = ErrorView(
           key: const ValueKey('error'),
-          message: 'Could not load parties. Please try again.',
+          message: l10n.loadPartiesFailed,
           onRetry: _refresh,
         );
       } else if (!snapshot.hasData) {
-        body = const LoadingView(
+        body = LoadingView(
           key: ValueKey('loading'),
-          label: 'Loading parties',
+          label: l10n.loadingParties,
         );
       } else if (snapshot.data!.isEmpty) {
         body = _applied.isEmpty
-            ? const EmptyView(
+            ? EmptyView(
                 key: ValueKey('empty'),
                 icon: Icons.people_outline,
-                title: 'No parties yet',
-                message:
-                    'A party is a company or person you deal with. It appears '
-                    'here when you record an interaction with it.',
+                title: l10n.noPartiesYet,
+                message: l10n.noPartiesYetBody,
               )
             : EmptyView(
                 key: const ValueKey('no-match'),
                 icon: Icons.search_off,
-                title: 'No parties match "$_applied".',
+                title: l10n.noPartiesMatch(_applied),
               );
       } else {
         body = KeyedSubtree(
@@ -227,10 +225,10 @@ class _PartyListScreenState extends State<PartyListScreen> {
         final summary = parties[index];
         final party = summary.party;
         final count = summary.interactionCount;
-        final counted = count == 1 ? '1 interaction' : '$count interactions';
+        final counted = l10n.interactionCount(count);
         final last = summary.lastContact == null
             ? null
-            : 'Last contact ${format.date(summary.lastContact!)}';
+            : l10n.lastContact(format.date(summary.lastContact!));
         // Keeps the selected row in view across resizes (C2 #66).
         return RevealSelected(
           key: ValueKey(party.id),
@@ -252,12 +250,14 @@ class _PartyListScreenState extends State<PartyListScreen> {
               style: Theme.of(context).textTheme.titleMedium,
               semanticsLabel: [
                 party.name,
-                if (count == 0) 'No interactions' else counted,
-                ?last?.toLowerCase(),
+                if (count == 0) l10n.noInteractions else counted,
+                ?last,
               ].join(', '),
             ),
             subtitle: ExcludeSemantics(
-              child: Text(count == 0 ? 'No interactions' : '$counted · $last'),
+              child: Text(
+                count == 0 ? l10n.noInteractions : '$counted · $last',
+              ),
             ),
             trailing: count == 0 || chevron
                 ? Row(
@@ -265,7 +265,7 @@ class _PartyListScreenState extends State<PartyListScreen> {
                     children: [
                       if (count == 0)
                         IconButton(
-                          tooltip: 'Delete ${party.name}',
+                          tooltip: l10n.deleteNamed(party.name),
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () => _delete(party),
                         ),

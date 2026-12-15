@@ -38,6 +38,10 @@ iOS (`lib/features/export/export_file_names.dart`):
 }
 ```
 
+An interaction with attached files has an `attachments` list of names and
+sizes in bytes. The files themselves are not in the export, and an import
+ignores the list. Use a backup (docs/BACKUP-RESTORE.md) to keep the files.
+
 ## One party's history (JSON)
 
 Since #86 every interaction is written with the same serializer as Export

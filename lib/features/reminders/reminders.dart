@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../domain/crm_service.dart';
 import '../parties/party_history_screen.dart';
+import '../settings/settings.dart';
 import 'local_notification_scheduler.dart';
 import 'reminder_reconciler.dart';
 import 'reminder_scheduler.dart';
@@ -69,7 +72,12 @@ Future<void> openReminder(
   if (!navigator.mounted) return;
   if (item == null || party == null) {
     ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(
-      const SnackBar(content: Text('That follow-up no longer exists.')),
+      SnackBar(
+        content: Text(
+          l10nFor(SettingsScope.maybeOf(navigator.context)?.value.language)
+              .reminderGone,
+        ),
+      ),
     );
     return;
   }
@@ -123,13 +131,7 @@ class ReminderPermissionHint extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Reminders are off. Allow notifications to be reminded '
-                    'when follow-ups are due. If you have turned them off, '
-                    'turn them on again in Settings.',
-                  ),
-                ),
+                Expanded(child: Text(context.l10n.remindersOff)),
               ],
             ),
             Wrap(
@@ -137,15 +139,15 @@ class ReminderPermissionHint extends StatelessWidget {
               children: [
                 TextButton(
                   onPressed: reminders.dismissHint,
-                  child: const Text('Not now'),
+                  child: Text(context.l10n.notNow),
                 ),
                 TextButton(
                   onPressed: reminders.openSettings,
-                  child: const Text('Settings'),
+                  child: Text(context.l10n.settings),
                 ),
                 TextButton(
                   onPressed: reminders.requestPermission,
-                  child: const Text('Allow notifications'),
+                  child: Text(context.l10n.allowNotifications),
                 ),
               ],
             ),

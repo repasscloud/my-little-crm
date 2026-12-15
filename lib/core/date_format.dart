@@ -3,6 +3,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 
 import 'clock.dart';
+import 'l10n.dart';
 
 /// The one place dates and times are turned into text (#38).
 ///
@@ -15,11 +16,16 @@ class AppDateFormat {
     required String locale,
     required this.use24HourFormat,
     required this.now,
-  }) : locale = _supported(locale);
+    AppLocalizations? l10n,
+  }) : locale = _supported(locale),
+       l10n = l10n ?? englishL10n;
 
   final String locale;
   final bool use24HourFormat;
   final DateTime now;
+
+  /// Words such as "Today", in the app's language.
+  final AppLocalizations l10n;
 
   static bool _initialized = false;
 
@@ -47,6 +53,7 @@ class AppDateFormat {
       use24HourFormat:
           MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
       now: (scope?.clock ?? const SystemClock()).now(),
+      l10n: context.l10n,
     );
   }
 
@@ -61,9 +68,9 @@ class AppDateFormat {
   String date(DateTime value) {
     final local = value.toLocal();
     final days = _dayDifference(local);
-    if (days == 0) return 'Today';
-    if (days == -1) return 'Yesterday';
-    if (days == 1) return 'Tomorrow';
+    if (days == 0) return l10n.today;
+    if (days == -1) return l10n.yesterday;
+    if (days == 1) return l10n.tomorrow;
     final today = now.toLocal();
     return local.year == today.year
         ? DateFormat.MMMEd(locale).format(local)

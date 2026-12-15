@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:uuid/uuid.dart';
 
 import '../core/clock.dart';
@@ -125,6 +127,21 @@ abstract interface class InteractionRepository {
   /// as one consistent view, finished before the caller formats or saves it
   /// (#74).
   Future<(List<Party>, List<Interaction>)> snapshot();
+
+  /// Stores the contents of a new attachment. It belongs to nothing until an
+  /// interaction that lists [id] is saved; saving an interaction that lists
+  /// an attachment without contents is refused with a [StateError].
+  ///
+  /// Contents outlive their interaction, so deleting one can be undone
+  /// without keeping files in memory, until [purgeAttachmentContents].
+  Future<void> putAttachmentContent(AttachmentId id, Uint8List bytes);
+
+  /// The contents of an attachment, or null if there are none.
+  Future<Uint8List?> attachmentContent(AttachmentId id);
+
+  /// Drops contents that no interaction lists any more. Run at startup, when
+  /// no undo can still need them. Returns how many files were dropped.
+  Future<int> purgeAttachmentContents();
 }
 
 /// In-memory repositories for tests and previews. They follow the SQLite
@@ -296,7 +313,7 @@ class MemoryPartyRepository implements PartyRepository {
               p.name.toLowerCase() == party.name.toLowerCase(),
         )
         .firstOrNull;
-    if (clash != null) throw StateError(undoNameClashMessage(clash.name));
+    if (clash != null) throw UndoNameClash(clash.name);
   }
 }
 
@@ -306,6 +323,26 @@ class MemoryInteractionRepository implements InteractionRepository {
   /// Optional party lookup so [recent] can return names.
   PartyRepository? parties;
   final Map<InteractionId, Interaction> _items = {};
+  final Map<AttachmentId, Uint8List> _contents = {};
+
+  @override
+  Future<void> putAttachmentContent(AttachmentId id, Uint8List bytes) async =>
+      _contents[id] = bytes;
+
+  @override
+  Future<Uint8List?> attachmentContent(AttachmentId id) async => _contents[id];
+
+  @override
+  Future<int> purgeAttachmentContents() async {
+    final used = {
+      for (final item in _items.values)
+        for (final attachment in item.attachments) attachment.id,
+    };
+    final before = _contents.length;
+    _contents.removeWhere((id, _) => !used.contains(id));
+    return before - _contents.length;
+  }
+
   @override
   Future<Interaction?> get(InteractionId id) async => _items[id];
 
@@ -334,6 +371,9 @@ class MemoryInteractionRepository implements InteractionRepository {
   Interaction _put(Interaction value) {
     final store = parties;
     if (store is MemoryPartyRepository) store._require(value.partyId);
+    if (value.attachments.any((a) => !_contents.containsKey(a.id))) {
+      throw StateError(attachmentMissingMessage);
+    }
     final existing = _items[value.id];
     return _items[value.id] = existing == null
         ? value

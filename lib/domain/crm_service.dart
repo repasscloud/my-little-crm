@@ -55,6 +55,7 @@ class CrmService {
     }
     final now = clock.now();
     final id = const Uuid().v4();
+    final attachments = await _storeAttachments(command.newAttachments);
     // Party and interaction are written together (#74): a failed save never
     // leaves a new, empty party behind.
     final saved = await interactions.saveWithParty(
@@ -76,6 +77,7 @@ class CrmService {
                 dueAt: command.followUpDueAt!,
                 hasTime: command.followUpHasTime,
               ),
+        attachments: attachments,
       ),
     );
     _changed();
@@ -95,6 +97,12 @@ class CrmService {
     final original = await interactions.get(command.interaction.id);
     if (original == null) throw StateError('Interaction no longer exists');
     final draft = command.interaction;
+    final keep = command.keepAttachments;
+    final attachments = [
+      for (final a in original.attachments)
+        if (keep == null || keep.contains(a.id)) a,
+      ...await _storeAttachments(command.newAttachments),
+    ];
     Interaction updated(PartyId partyId) => Interaction(
       id: original.id,
       partyId: partyId,
@@ -106,6 +114,7 @@ class CrmService {
       referenceNumbers: _references(draft.referenceNumbers),
       commitment: _optional(draft.commitment),
       followUp: _completion(original.followUp, draft.followUp),
+      attachments: attachments,
     );
     // A move resolves the target party in the same transaction (#74).
     final saved = target == null
@@ -120,6 +129,34 @@ class CrmService {
     _changed();
     return saved;
   }
+
+  /// Stores the contents of new files, ready to be saved with an interaction.
+  /// If that save then fails, they belong to nothing and are purged at the
+  /// next start. All sizes are checked before anything is written.
+  Future<List<Attachment>> _storeAttachments(List<NewAttachment> files) async {
+    for (final file in files) {
+      if (file.bytes.length > Attachment.maxBytes) {
+        throw AttachmentTooLarge(file.name);
+      }
+    }
+    final stored = <Attachment>[];
+    for (final (index, file) in files.indexed) {
+      final attachment = Attachment(
+        id: const Uuid().v4(),
+        name: file.name,
+        size: file.bytes.length,
+        // Keeps the order they were added in.
+        addedAt: clock.now().add(Duration(microseconds: index)),
+      );
+      await interactions.putAttachmentContent(attachment.id, file.bytes);
+      stored.add(attachment);
+    }
+    return stored;
+  }
+
+  /// The contents of an attached file, or null if they are missing.
+  Future<Uint8List?> attachmentContent(AttachmentId id) =>
+      interactions.attachmentContent(id);
 
   /// The edited follow-up with its completion time (#101). It stays
   /// completed through an edit, even of its date, as the editor keeps the

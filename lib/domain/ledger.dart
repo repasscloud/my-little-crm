@@ -179,6 +179,12 @@ class LedgerSnapshot {
             if (i.followUpCompletedAt case final at?)
               'completedAt': at.toUtc().toIso8601String(),
           },
+    // Names and sizes only, for reference: the files themselves are in
+    // backups, not in exports. Importing ignores them.
+    if (i.attachments.isNotEmpty)
+      'attachments': [
+        for (final a in i.attachments) {'name': a.name, 'size': a.size},
+      ],
   };
 }
 

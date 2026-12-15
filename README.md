@@ -92,12 +92,6 @@ See the [release guide](docs/ANDROID-RELEASE.md) and flutter-release-kit's
 
 ## Stage 1 workflow
 
-<!--
-Updated for the overnight pull requests of 2026-12-15. Some of the documents
-linked below (BACKUP-RESTORE.md, KEYBOARD-SHORTCUTS.md, IPHONE-DUO.md,
-EXPORT-FORMATS.md) only exist once those pull requests are merged.
--->
-
 - **Record** a company or person, communication method, date, summary, and
   optional contact, references, commitment and follow-up. Parties group
   interactions into newest-first histories.
@@ -146,7 +140,12 @@ reminders**. Reminders then say only "Follow-up due", and tapping one still
 opens the record.
 
 Stage 1 does not yet include app-entry PIN/biometrics, encrypted backups,
-recovery kits, calendar export, attachments, or cloud sync.
+recovery kits, calendar export, or cloud sync.
+
+Attached files are stored in the app's own database, up to 25 MB each.
+Opening one hands a temporary copy to another app on the device; changes made
+there are not saved back. The app deletes those copies the next time it starts.
+Backups include attached files; the JSON and PDF exports list their names only.
 Android automatic cloud backup and device-transfer extraction of app storage
 are disabled. Other operating-system backup behavior remains controlled by the
 platform and its user settings. Device security protects the current local
@@ -172,6 +171,7 @@ for corrections, migration behavior, and remaining platform-acceptance limits.
 
 - [Platform settings](docs/PLATFORM-SETTINGS.md): app identity, where the
   database lives, upgrade copies, reminders and their permissions
+- [Languages](docs/LOCALIZATION.md): the translations and how to add one
 - [Backup and restore](docs/BACKUP-RESTORE.md): the `.crmbackup` format and
   how restore checks a file
 - [Export formats](docs/EXPORT-FORMATS.md): the JSON exports

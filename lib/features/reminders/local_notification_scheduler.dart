@@ -6,6 +6,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../core/l10n.dart';
 import 'reminder_scheduler.dart';
 
 /// Schedules reminders with flutter_local_notifications on Android, iOS and
@@ -18,18 +19,23 @@ class LocalNotificationScheduler implements ReminderScheduler {
   final _taps = StreamController<String>.broadcast();
   var _timeZone = 'UTC';
 
-  static const _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'follow_up_reminders',
-      'Follow-up reminders',
-      channelDescription: 'Reminders when a follow-up is due',
-      category: AndroidNotificationCategory.reminder,
-      // Hides the text on a secure lock screen.
-      visibility: NotificationVisibility.private,
-    ),
-    iOS: DarwinNotificationDetails(),
-    macOS: DarwinNotificationDetails(),
-  );
+  /// The channel's name shows in Android's own settings, so it follows the
+  /// device's language, not the one chosen in the app.
+  static NotificationDetails get _details {
+    final l10n = l10nFor(null);
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        'follow_up_reminders',
+        l10n.reminderChannel,
+        channelDescription: l10n.reminderChannelNote,
+        category: AndroidNotificationCategory.reminder,
+        // Hides the text on a secure lock screen.
+        visibility: NotificationVisibility.private,
+      ),
+      iOS: const DarwinNotificationDetails(),
+      macOS: const DarwinNotificationDetails(),
+    );
+  }
 
   @override
   bool get supported => true;

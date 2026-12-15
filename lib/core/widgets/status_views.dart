@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n.dart';
+
 import '../theme/app_theme.dart';
 
 /// Shared loading, error, empty and inline-error views, so every screen
@@ -20,11 +22,14 @@ class StateSwitcher extends StatelessWidget {
 }
 
 class LoadingView extends StatelessWidget {
-  const LoadingView({super.key, this.label = 'Loading'});
-  final String label;
+  const LoadingView({super.key, this.label});
+  final String? label;
   @override
   Widget build(BuildContext context) => Center(
-    child: Semantics(label: label, child: const CircularProgressIndicator()),
+    child: Semantics(
+      label: label ?? context.l10n.loading,
+      child: const CircularProgressIndicator(),
+    ),
   );
 }
 
@@ -67,7 +72,7 @@ class ErrorView extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onRetry,
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            label: Text(context.l10n.retry),
           ),
         ],
       ),

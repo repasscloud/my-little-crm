@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 /// ledger, so they are not exported or imported.
 @immutable
 class AppSettings {
-  const AppSettings({this.showReminderDetails = true});
+  const AppSettings({this.showReminderDetails = true, this.language});
 
   static const defaults = AppSettings();
 
@@ -13,6 +13,9 @@ class AppSettings {
   /// lock screen.
   final bool showReminderDetails;
 
+  /// The app's language as an ISO 639 code, or null to follow the device.
+  final String? language;
+
   /// Reads the known keys; anything missing or of the wrong type keeps its
   /// default.
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -20,20 +23,33 @@ class AppSettings {
       final bool value => value,
       _ => defaults.showReminderDetails,
     },
+    language: switch (json['language']) {
+      final String value => value,
+      _ => null,
+    },
   );
 
-  Map<String, Object?> toJson() => {'showReminderDetails': showReminderDetails};
+  Map<String, Object?> toJson() => {
+    'showReminderDetails': showReminderDetails,
+    'language': language,
+  };
 
   AppSettings copyWith({bool? showReminderDetails}) => AppSettings(
     showReminderDetails: showReminderDetails ?? this.showReminderDetails,
+    language: language,
   );
+
+  AppSettings withLanguage(String? language) =>
+      AppSettings(showReminderDetails: showReminderDetails, language: language);
 
   @override
   bool operator ==(Object other) =>
-      other is AppSettings && other.showReminderDetails == showReminderDetails;
+      other is AppSettings &&
+      other.showReminderDetails == showReminderDetails &&
+      other.language == language;
 
   @override
-  int get hashCode => showReminderDetails.hashCode;
+  int get hashCode => Object.hash(showReminderDetails, language);
 }
 
 /// Where [AppSettings] are kept.

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'demo_mode.dart';
+import '../core/l10n.dart';
 
 /// A permanent strip above the app that says the data is temporary (#30).
 class DemoBanner extends StatelessWidget {
@@ -34,7 +34,7 @@ class DemoBanner extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        demoBannerText,
+                        context.l10n.demoBanner,
                         style: TextStyle(color: scheme.onTertiaryContainer),
                       ),
                     ),

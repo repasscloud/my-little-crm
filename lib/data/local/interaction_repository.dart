@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:uuid/uuid.dart';
 
 import '../../core/clock.dart';
@@ -101,4 +103,15 @@ class LocalInteractionRepository implements InteractionRepository {
 
   @override
   Future<(List<Party>, List<Interaction>)> snapshot() => _database.snapshot();
+
+  @override
+  Future<void> putAttachmentContent(AttachmentId id, Uint8List bytes) =>
+      _database.putAttachmentContent(id, bytes);
+
+  @override
+  Future<Uint8List?> attachmentContent(AttachmentId id) =>
+      _database.attachmentContent(id);
+
+  @override
+  Future<int> purgeAttachmentContents() => _database.purgeAttachmentContents();
 }

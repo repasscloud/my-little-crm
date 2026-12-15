@@ -4,21 +4,25 @@ All notable changes to My Little CRM are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-15
 
-<!--
-Consolidated from the overnight pull requests of 2026-12-15 (#94-#122).
-Some files named here (docs/BACKUP-RESTORE.md, docs/KEYBOARD-SHORTCUTS.md,
-docs/IPHONE-DUO.md, docs/EXPORT-FORMATS.md) only exist once those pull
-requests are merged. Merge this change last. The version stays 1.1.2+18
-until a release is prepared.
--->
-
-Reminders, backup and restore, undo everywhere, a refreshed look that adapts
-to folds and split screens, and many data-safety fixes.
+File attachments, six languages, reminders, backup and restore, undo
+everywhere, a refreshed look that adapts to folds and split screens, and many
+data-safety fixes.
 
 ### Added
 
+- **File attachments**: **Attach files** in the interaction editor adds any
+  files, up to 25 MB each. Tap one to open it in the device's app for its
+  type, save a copy, or remove it. Timelines show a paperclip and the number
+  of files. Files are kept inside the app's own database, so backups include
+  them and undoing a delete or merge brings them back. The JSON and PDF
+  exports list file names only. The web demo saves a copy instead of opening.
+- **Languages** (#92): English, Deutsch, Español, Français, Italiano and
+  Português. The app follows the device's language; choose another under
+  **More options > Settings > Language**. Screens, dates, reminders and PDF
+  reports are translated. The translations have not been reviewed by native
+  speakers yet. See `docs/LOCALIZATION.md`.
 - **Follow-up reminders** (#108): each open follow-up gets a local
   notification on Android, iOS and macOS, at its due time, or at 09:00 on its
   day for all-day follow-ups. Tapping one opens the record, even when the
@@ -78,7 +82,10 @@ to folds and split screens, and many data-safety fixes.
 
 ### Changed
 
-- **Database schema 5** (#122). The first launch after updating upgrades the
+- **The interaction editor has room to breathe**: its boxes no longer touch or
+  overlap their labels, and **Save** and **Delete** stay in view below the
+  form instead of scrolling away. **Attach files** sits beside the title.
+- **Database schema 6** (#122 and attachments). The first launch after updating upgrades the
   database once. Before it does, the app saves a copy beside it,
   `crm.sqlite.pre-v4-<time>Z.bak` (#106). The upgrade is all-or-nothing: if it
   fails, the old database is left as it was. The newest 3 copies are kept.
@@ -333,6 +340,7 @@ then, your device's own security protects the local database.
 3. Open the file and tap **Install**. Play Protect may warn about an unknown
    developer; this is expected for apps installed outside Google Play.
 
+[1.2.0]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.2.0
 [1.1.2]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.2
 [1.1.1]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.1
 [1.1.0]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.0

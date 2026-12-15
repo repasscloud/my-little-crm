@@ -3,9 +3,11 @@ import 'package:iphone_duo/iphone_duo.dart';
 
 import 'core/clock.dart';
 import 'core/date_format.dart';
+import 'core/l10n.dart';
 import 'core/theme/app_theme.dart';
 import 'demo/demo_banner.dart';
 import 'domain/crm_service.dart';
+import 'features/settings/settings.dart';
 import 'features/shell/app_shell.dart';
 
 export 'features/shell/window_size.dart' show compactMaxWidth, expandedMinWidth;
@@ -40,8 +42,30 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
   CrmService get service => widget.service ?? _fallback;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) {
+    final settings = SettingsScope.maybeOf(context);
+    return settings == null
+        ? _app(null)
+        : ValueListenableBuilder(
+            valueListenable: settings,
+            builder: (context, value, _) => _app(value.language),
+          );
+  }
+
+  /// The locale for dates: the fixed one (tests); else the chosen language,
+  /// unless the device already uses it, as its region (en-AU) knows better.
+  String? _dateLocale(String? language) {
+    if (widget.dateLocale != null || language == null) return widget.dateLocale;
+    final device = WidgetsBinding.instance.platformDispatcher.locale;
+    return device.languageCode == language ? null : language;
+  }
+
+  /// The app in [language], or in the device's when it is null.
+  Widget _app(String? language) => MaterialApp(
     navigatorKey: widget.navigatorKey,
+    locale: appLanguages.containsKey(language) ? Locale(language!) : null,
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
     title: 'My Little CRM',
     theme: AppTheme.light,
     darkTheme: AppTheme.dark,
@@ -53,7 +77,7 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
       lockPhonesUpright: false,
       child: DateFormatScope(
         clock: service.clock,
-        locale: widget.dateLocale,
+        locale: _dateLocale(language),
         child: widget.demo ? DemoBanner(child: child!) : child!,
       ),
     ),

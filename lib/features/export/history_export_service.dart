@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/clock.dart';
 import '../../core/date_format.dart';
+import '../../core/l10n.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
@@ -31,15 +32,20 @@ typedef PdfRenderJob = ({
   List<PdfPartySection> sections,
   String generatedAt,
   bool contents,
+  AppLocalizations l10n,
 });
 
 class HistoryExportService {
-  const HistoryExportService(
+  HistoryExportService(
     this.service, {
     this._clock,
     this.dateFormat,
     this.renderer = renderInBackground,
-  });
+    AppLocalizations? l10n,
+  }) : l10n = l10n ?? englishL10n;
+
+  /// The language of the PDF's headings and labels.
+  final AppLocalizations l10n;
 
   /// The JSON `format` of a one-party export (#86). It is deliberately not
   /// [LedgerSnapshot.format]: a one-party file cannot be imported.
@@ -188,6 +194,7 @@ class HistoryExportService {
       sections: [section],
       generatedAt: pdfDateTime(now),
       contents: false,
+      l10n: l10n,
     ));
     return ExportDocument(partyHistoryFileName(party.name, now, 'pdf'), bytes);
   }
@@ -209,6 +216,7 @@ class HistoryExportService {
       sections: sections,
       generatedAt: pdfDateTime(snapshot.generatedAt),
       contents: true,
+      l10n: l10n,
     ));
     return ExportDocument(
       'my-little-crm-report-${exportFileDate(snapshot.generatedAt)}.pdf',
@@ -228,6 +236,7 @@ class HistoryExportService {
     sections: job.sections,
     generatedAt: job.generatedAt,
     contents: job.contents,
+    l10n: job.l10n,
   );
 
   /// One section per party, ordered by name; each history oldest first.
@@ -275,27 +284,36 @@ class HistoryExportService {
   ) => PdfPartySection(party.name, [
     for (final i in items)
       PdfEntry(
-        heading: '${pdfDateTime(i.timestamp)} - ${i.method.label}',
+        heading: '${pdfDateTime(i.timestamp)} - ${i.method.labelIn(l10n)}',
         summary: i.summary,
         contact: i.contactName == null
             ? null
-            : PdfField('Contact', i.contactName!),
+            : PdfField(l10n.pdfContact, i.contactName!),
         references: i.referenceNumbers.isEmpty
             ? null
-            : PdfField('References', i.referenceNumbers.join(', ')),
+            : PdfField(l10n.pdfReferences, i.referenceNumbers.join(', ')),
         commitment: i.commitment == null
             ? null
-            : PdfField('Commitment', i.commitment!),
+            : PdfField(l10n.pdfCommitment, i.commitment!),
         followUp: i.followUp == null
             ? null
             : PdfField(
-                'Follow-up',
-                '${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.label})',
+                l10n.followUp,
+                '${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.labelIn(l10n)})',
+              ),
+        attachments: i.attachments.isEmpty
+            ? null
+            : PdfField(
+                l10n.attachments,
+                i.attachments.map((a) => _drawableName(a.name)).join(', '),
               ),
         // Record and Created stay machine-precise (ID, ISO 8601 UTC) so a
         // printed entry can be matched to the JSON export exactly.
-        record: PdfField('Record', i.id),
-        created: PdfField('Created', i.createdAt.toUtc().toIso8601String()),
+        record: PdfField(l10n.pdfRecord, i.id),
+        created: PdfField(
+          l10n.pdfCreated,
+          i.createdAt.toUtc().toIso8601String(),
+        ),
       ),
   ]);
 
@@ -312,6 +330,7 @@ class HistoryExportService {
     required String generatedAt,
     required bool contents,
     int maxPages = maxPagesPerParty,
+    AppLocalizations? l10n,
   }) async {
     final document = pw.Document(
       theme: pw.ThemeData.withFont(
@@ -323,7 +342,7 @@ class HistoryExportService {
       document.addPage(
         pw.MultiPage(
           maxPages: maxPages,
-          build: (_) => contentsWidgets(sections, generatedAt),
+          build: (_) => contentsWidgets(sections, generatedAt, l10n),
         ),
       );
     }
@@ -340,6 +359,7 @@ class HistoryExportService {
               section,
               generatedAt,
               anchor: contents ? 'party-$index' : null,
+              l10n: l10n,
             ),
           ),
         );
@@ -355,19 +375,21 @@ class HistoryExportService {
 
   static List<pw.Widget> contentsWidgets(
     List<PdfPartySection> sections,
-    String generatedAt,
-  ) {
+    String generatedAt, [
+    AppLocalizations? l10n,
+  ]) {
+    final words = l10n ?? englishL10n;
     final total = sections.fold(0, (sum, s) => sum + s.entries.length);
     return [
-      pw.Header(level: 0, text: 'My Little CRM - ledger report'),
-      pw.Paragraph(text: 'Generated $generatedAt'),
-      pw.Paragraph(text: reportNotice),
+      pw.Header(level: 0, text: words.pdfReportTitle),
+      pw.Paragraph(text: words.pdfGenerated(generatedAt)),
+      pw.Paragraph(text: words.pdfNotice),
       pw.Paragraph(
         text:
-            '${sections.length} ${sections.length == 1 ? 'party' : 'parties'}, '
-            '$total ${total == 1 ? 'interaction' : 'interactions'}',
+            '${words.partyCount(sections.length)}, '
+            '${words.interactionCount(total)}',
       ),
-      pw.Header(level: 1, text: 'Contents'),
+      pw.Header(level: 1, text: words.pdfContents),
       for (final (index, section) in sections.indexed)
         pw.Link(
           destination: 'party-$index',
@@ -384,6 +406,7 @@ class HistoryExportService {
     PdfPartySection section,
     String generatedAt, {
     String? anchor,
+    AppLocalizations? l10n,
   }) => [
     // The anchor wraps the whole header: a header with a child instead of
     // text skips the heading style and printed the name at body size.
@@ -393,13 +416,18 @@ class HistoryExportService {
             name: anchor,
             child: pw.Header(level: 0, text: section.name),
           ),
-    pw.Paragraph(text: 'Generated $generatedAt'),
+    pw.Paragraph(text: (l10n ?? englishL10n).pdfGenerated(generatedAt)),
     if (section.entries.isEmpty)
-      pw.Paragraph(text: 'No interactions recorded.'),
+      pw.Paragraph(text: (l10n ?? englishL10n).pdfNoInteractions),
     for (final e in section.entries) ...[
       pw.Header(level: 1, text: e.heading),
       pw.Text(e.summary, overflow: pw.TextOverflow.span),
-      for (final field in [e.contact, e.references, e.commitment])
+      for (final field in [
+        e.contact,
+        e.references,
+        e.commitment,
+        e.attachments,
+      ])
         if (field != null) _metadataLine(field),
       if (e.followUp != null)
         pw.Padding(
@@ -444,12 +472,6 @@ class HistoryExportService {
         ),
       );
 
-  /// Shown before a ledger PDF export and printed on its first page.
-  static const reportNotice =
-      'This PDF is a readable report. It is NOT encrypted: anyone who can '
-      'open the file can read your records. It cannot be imported; only the '
-      'JSON "Export everything" file can be imported.';
-
   Future<Party> _party(PartyId id) async =>
       await service.parties.get(id) ??
       (throw StateError('Party no longer exists'));
@@ -472,14 +494,17 @@ class HistoryExportService {
     if (!nameParties) throw StateError(unsupportedPdfTextMessage);
     const shown = 3;
     final names = affected.take(shown).map((n) => '"$n"').join(', ');
-    final more = affected.length > shown
-        ? ' and ${affected.length - shown} more'
-        : '';
-    throw StateError(
-      '$unsupportedPdfTextMessage Affected '
-      '${affected.length == 1 ? 'party' : 'parties'}: $names$more.',
-    );
+    final listed = affected.length > shown
+        ? l10n.pdfAndMore(names, affected.length - shown)
+        : names;
+    throw StateError('${l10n.pdfUnsupportedText} ${l10n.pdfAffected(listed)}');
   }
+
+  /// A file name with what the PDF cannot draw (an emoji, say) as "?": the
+  /// name of a file is no reason to refuse the whole report.
+  static String _drawableName(String name) => String.fromCharCodes([
+    for (final c in name.runes) _isPdfCodePointSupported(c) ? c : 0x3f,
+  ]);
 
   static bool _isPdfTextSupported(String value) =>
       value.runes.every(_isPdfCodePointSupported);
@@ -493,7 +518,7 @@ class HistoryExportService {
 
   Future<bool> save(ExportDocument document) async =>
       await FilePicker.saveFile(
-        dialogTitle: 'Save communication history',
+        dialogTitle: l10n.saveHistory,
         fileName: document.name,
         bytes: document.bytes,
         mimeType: document.name.endsWith('.pdf')
@@ -539,16 +564,18 @@ class PdfEntry {
     this.references,
     this.commitment,
     this.followUp,
+    this.attachments,
   });
   final String heading, summary;
   final PdfField record, created;
-  final PdfField? contact, references, commitment, followUp;
+  final PdfField? contact, references, commitment, followUp, attachments;
 
   /// Every metadata field present, in printed order.
   List<PdfField> get fields => [
     ?contact,
     ?references,
     ?commitment,
+    ?attachments,
     ?followUp,
     record,
     created,

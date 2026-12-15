@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
 import 'package:my_little_crm/core/clock.dart';
+import 'package:my_little_crm/core/l10n.dart';
 import 'package:my_little_crm/domain/crm_service.dart';
 import 'package:my_little_crm/domain/models.dart';
 import 'package:my_little_crm/domain/repositories.dart';
 import 'package:my_little_crm/features/export/export_file_names.dart';
-import 'package:my_little_crm/features/export/history_export_service.dart';
 import 'package:my_little_crm/features/export/ledger_transfer.dart';
 import 'package:my_little_crm/features/interactions/interaction_editor.dart';
 
@@ -337,7 +337,7 @@ void main() {
       expect(find.text('Not encrypted'), findsOneWidget);
       await tester.tap(find.text('Export everything (JSON)'));
       await tester.pumpAndSettle();
-      expect(find.text(LedgerTransfer.notEncryptedWarning), findsOneWidget);
+      expect(find.textContaining(englishL10n.exportNotice), findsOneWidget);
       expect(find.text('Export unencrypted file'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -356,9 +356,9 @@ void main() {
       );
       await tester.tap(find.text('Export everything (PDF)'));
       await tester.pumpAndSettle();
-      expect(find.text(HistoryExportService.reportNotice), findsOneWidget);
-      expect(HistoryExportService.reportNotice, contains('NOT encrypted'));
-      expect(HistoryExportService.reportNotice, contains('cannot be imported'));
+      expect(find.text(englishL10n.pdfNotice), findsOneWidget);
+      expect(englishL10n.pdfNotice, contains('NOT encrypted'));
+      expect(englishL10n.pdfNotice, contains('cannot be imported'));
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.text('Export everything as PDF?'), findsNothing);

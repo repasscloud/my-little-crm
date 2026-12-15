@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 typedef PartyId = String;
 typedef InteractionId = String;
+typedef AttachmentId = String;
 
 enum CommunicationMethod { phone, email, sms, letter, chat, other }
 
@@ -115,6 +118,44 @@ class FollowUp {
   }
 }
 
+/// A file kept with an interaction. Only its description: the contents are
+/// read with `CrmService.attachmentContent` when they are needed.
+class Attachment {
+  const Attachment({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedAt,
+  });
+
+  /// The largest file that can be attached.
+  static const maxBytes = 25 * 1024 * 1024;
+
+  final AttachmentId id;
+
+  /// The original file name, with its extension and without a path.
+  final String name;
+
+  /// Length of the contents in bytes.
+  final int size;
+  final DateTime addedAt;
+}
+
+/// A file picked for an interaction that has not been saved yet.
+class NewAttachment {
+  const NewAttachment({required this.name, required this.bytes});
+  final String name;
+  final Uint8List bytes;
+}
+
+/// Thrown when a file is larger than [Attachment.maxBytes].
+class AttachmentTooLarge implements Exception {
+  const AttachmentTooLarge(this.name);
+  final String name;
+  @override
+  String toString() => '"$name" is larger than 25 MB';
+}
+
 class Interaction {
   const Interaction({
     required this.id,
@@ -127,6 +168,7 @@ class Interaction {
     this.referenceNumbers = const [],
     this.commitment,
     this.followUp,
+    this.attachments = const [],
   });
   final InteractionId id;
   final PartyId partyId;
@@ -138,6 +180,9 @@ class Interaction {
   final List<String> referenceNumbers;
   final String? commitment;
   final FollowUp? followUp;
+
+  /// Files kept with this interaction, oldest first.
+  final List<Attachment> attachments;
 
   /// When the follow-up was completed, if it is and that was recorded.
   DateTime? get followUpCompletedAt => followUp?.completedAt;
@@ -158,6 +203,7 @@ class Interaction {
     referenceNumbers: referenceNumbers,
     commitment: commitment,
     followUp: followUp ?? this.followUp,
+    attachments: attachments,
   );
 }
 
@@ -218,6 +264,7 @@ class CreateInteractionCommand {
     this.contactName,
     this.referenceNumbers = const [],
     this.commitment,
+    this.newAttachments = const [],
   });
   final String partyName;
   final String summary;
@@ -228,6 +275,7 @@ class CreateInteractionCommand {
   final String? contactName;
   final List<String> referenceNumbers;
   final String? commitment;
+  final List<NewAttachment> newAttachments;
 }
 
 class UpdateInteractionCommand {
@@ -235,6 +283,8 @@ class UpdateInteractionCommand {
     required this.interaction,
     required this.summary,
     this.targetPartyName,
+    this.keepAttachments,
+    this.newAttachments = const [],
   });
   final Interaction interaction;
   final String summary;
@@ -242,6 +292,12 @@ class UpdateInteractionCommand {
   /// When set, the interaction moves to this party (found or created by name).
   /// The interaction ID and creation timestamp are kept (#33).
   final String? targetPartyName;
+
+  /// The attachments to keep; any other is removed. Null keeps them all.
+  final Set<AttachmentId>? keepAttachments;
+
+  /// Files to add.
+  final List<NewAttachment> newAttachments;
 }
 
 /// Everything a party delete removed, so it can be undone (#81).
@@ -271,6 +327,12 @@ class MergeRecord {
 String undoNameClashMessage(String name) =>
     'Can\'t undo: a party named "$name" exists now.';
 
+/// The [StateError] for [undoNameClashMessage].
+class UndoNameClash extends StateError {
+  UndoNameClash(this.name) : super(undoNameClashMessage(name));
+  final String name;
+}
+
 /// Undo refused because records it would restore or move back have changed.
 const undoChangedMessage =
     'Can\'t undo: some of these records have changed since.';
@@ -279,6 +341,10 @@ const undoChangedMessage =
 /// (#103). Saving it would bring the deleted record back.
 const interactionGoneMessage =
     'This interaction was deleted, so the change was not saved.';
+
+/// An attachment whose contents are not in this ledger, for example an undo
+/// after another ledger was restored.
+const attachmentMissingMessage = 'An attached file is no longer available.';
 
 /// Why an import was refused: imports only go into an empty ledger.
 const ledgerNotEmptyMessage =

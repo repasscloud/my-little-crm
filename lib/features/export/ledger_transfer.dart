@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/l10n.dart';
+
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/ledger.dart';
@@ -19,11 +21,6 @@ class LedgerTransfer {
   const LedgerTransfer(this.service);
   final CrmService service;
 
-  static const notEncryptedWarning =
-      'The file contains every party and interaction as plain, readable '
-      'JSON. It is NOT encrypted: anyone who can open the file can read '
-      'your records. Keep it somewhere you trust.';
-
   Future<ExportedLedger> build() async {
     final snapshot = await service.snapshot();
     return ExportedLedger(
@@ -35,20 +32,21 @@ class LedgerTransfer {
   }
 
   Future<void> exportEverything(BuildContext context) async {
+    final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.lock_open_outlined),
-        title: const Text('Export everything?'),
-        content: const Text(notEncryptedWarning),
+        title: Text(l10n.exportTitle),
+        content: Text('${l10n.exportNotice}\n\n${l10n.exportNoAttachments}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Export unencrypted file'),
+            child: Text(l10n.exportAction),
           ),
         ],
       ),
@@ -58,7 +56,7 @@ class LedgerTransfer {
     try {
       final file = await build();
       final saved = await FilePicker.saveFile(
-        dialogTitle: 'Save unencrypted export',
+        dialogTitle: l10n.saveExport,
         fileName: file.name,
         bytes: file.bytes,
         mimeType: 'application/json',
@@ -67,42 +65,44 @@ class LedgerTransfer {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              'Exported ${file.parties} parties and '
-              '${file.interactions} interactions (not encrypted)',
+              l10n.exported(
+                l10n.partyCount(file.parties),
+                l10n.interactionCount(file.interactions),
+              ),
             ),
           ),
         );
       }
     } catch (error, stackTrace) {
       logError('ledger_transfer: exportEverything failed', error, stackTrace);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not export. Please try again.')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.exportFailed)));
     }
   }
 
   /// "Export everything" as a readable PDF report (#52). It is not encrypted
   /// and cannot be imported; only the JSON export can.
   Future<void> exportEverythingPdf(BuildContext context) async {
+    final l10n = context.l10n;
     final exporter = HistoryExportService(
       service,
       clock: service.clock,
       dateFormat: AppDateFormat.of(context),
+      l10n: l10n,
     );
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.picture_as_pdf_outlined),
-        title: const Text('Export everything as PDF?'),
-        content: const Text(HistoryExportService.reportNotice),
+        title: Text(l10n.exportPdfTitle),
+        content: Text(l10n.pdfNotice),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Create PDF report'),
+            child: Text(l10n.exportPdfAction),
           ),
         ],
       ),
@@ -116,31 +116,31 @@ class LedgerTransfer {
       // A large ledger takes a while; the layout runs off the UI thread.
       file = await withExportProgress(
         context,
-        'Creating PDF report…',
+        l10n.creatingPdfReport,
         exporter.exportLedgerPdf,
       );
     } on StateError catch (error) {
       say(error.message);
     } on PdfPageLimitException catch (error) {
-      say(error.message);
+      say(l10n.pdfTooLong(error.partyName, error.maxPages));
     } catch (error, stackTrace) {
       logError(
         'ledger_transfer: creating the ledger PDF failed',
         error,
         stackTrace,
       );
-      say('Could not create the PDF. Please try again.');
+      say(l10n.createPdfFailed);
     }
     if (file == null) return;
     try {
       final saved = await FilePicker.saveFile(
-        dialogTitle: 'Save PDF report',
+        dialogTitle: l10n.savePdfReport,
         fileName: file.name,
         bytes: file.bytes,
         mimeType: 'application/pdf',
       );
       if (saved != null) {
-        say('Saved PDF report (not encrypted, not importable)');
+        say(l10n.savedPdfReport);
       }
     } catch (error, stackTrace) {
       logError(
@@ -148,21 +148,20 @@ class LedgerTransfer {
         error,
         stackTrace,
       );
-      say('Could not save the PDF. Please try again.');
+      say(l10n.savePdfFailed);
     }
   }
 
   Future<void> importExport(BuildContext context) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
       if ((await service.parties.list()).isNotEmpty) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text(CrmService.ledgerNotEmptyMessage)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.ledgerNotEmpty)));
         return;
       }
       final picked = await FilePicker.pickFile(
-        dialogTitle: 'Choose an "Export everything" file',
+        dialogTitle: l10n.chooseExport,
         type: FileType.custom,
         allowedExtensions: const ['json'],
       );
@@ -172,9 +171,7 @@ class LedgerTransfer {
       await importBytes(context, bytes);
     } catch (error, stackTrace) {
       logError('ledger_transfer: importExport failed', error, stackTrace);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not import. Please try again.')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.importFailed)));
     }
   }
 
@@ -182,6 +179,7 @@ class LedgerTransfer {
   /// A file that fails validation is refused with its specific reason before
   /// the confirmation, and nothing is written (#63).
   Future<void> importBytes(BuildContext context, List<int> bytes) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
@@ -197,19 +195,21 @@ class LedgerTransfer {
       final ok = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Import this export?'),
+          title: Text(l10n.importTitle),
           content: Text(
-            'Add ${ledger.parties.length} parties and '
-            '${ledger.interactions.length} interactions to this empty ledger?',
+            l10n.importBody(
+              l10n.partyCount(ledger.parties.length),
+              l10n.interactionCount(ledger.interactions.length),
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(l10n.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Import'),
+              child: Text(l10n.importAction),
             ),
           ],
         ),
@@ -219,18 +219,23 @@ class LedgerTransfer {
       // Count what was stored rather than what the file claimed.
       final parties = (await service.parties.list()).length;
       final interactions = await service.interactions.count();
-      say('Imported $parties parties and $interactions interactions');
+      say(
+        l10n.imported(
+          l10n.partyCount(parties),
+          l10n.interactionCount(interactions),
+        ),
+      );
     } on FormatException catch (error) {
-      say(error.message);
+      say(localizedMessage(l10n, error.message));
     } on StateError catch (error) {
       say(
         error.message == CrmService.ledgerNotEmptyMessage
-            ? error.message
-            : 'Could not import. Please try again.',
+            ? l10n.ledgerNotEmpty
+            : l10n.importFailed,
       );
     } catch (error, stackTrace) {
       logError('ledger_transfer: importBytes failed', error, stackTrace);
-      say('Could not import. Please try again.');
+      say(l10n.importFailed);
     }
   }
 }
