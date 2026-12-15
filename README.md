@@ -22,6 +22,7 @@ My Little CRM is intended for personal, at-home use.
 
 This Flutter application targets Windows, macOS, Linux, Android, and iOS. It
 is local-first: the core app does not need an account or a network connection.
+See [platform notes](#platform-notes) for what each platform supports.
 
 ```sh
 flutter pub get
@@ -91,35 +92,96 @@ See the [release guide](docs/ANDROID-RELEASE.md) and flutter-release-kit's
 
 ## Stage 1 workflow
 
-Record a company or person, communication method, date, summary, and optional
-contact, references, commitment, and follow-up. Parties group interactions into
-newest-first histories. Search finds notes, names, contacts, and references.
-Complete follow-ups from the outstanding list, grouped into overdue, due today
-and upcoming; their records remain in history. Open a party history to export its
-complete chronological history as PDF or JSON through the native save dialog, or
-to rename, merge or delete the party. Interactions can be moved to another party
-or deleted (with undo). On tablets and desktop windows the app uses a navigation
-rail and shows lists and details side by side.
+<!--
+Updated for the overnight pull requests of 2026-12-15. Some of the documents
+linked below (BACKUP-RESTORE.md, KEYBOARD-SHORTCUTS.md, IPHONE-DUO.md,
+EXPORT-FORMATS.md) only exist once those pull requests are merged.
+-->
 
-**Export everything** (top-right menu) writes every party and interaction to one
-versioned JSON file, which can be imported into an empty ledger on a new device.
-That file is **not encrypted**.
+- **Record** a company or person, communication method, date, summary, and
+  optional contact, references, commitment and follow-up. Parties group
+  interactions into newest-first histories.
+- **Search** notes, names, contacts and references. Results load as you
+  scroll, and multi-word searches match records containing every word.
+- **Follow-ups** are grouped into overdue, due today and upcoming, and the
+  counts stay current as deadlines pass. Complete one (with **Undo**), tap it
+  to open its record, and reopen it from **Recently completed**.
+- **Reminders**: each open follow-up can notify you on Android, iOS and macOS,
+  even with no network. You can hide the details shown in reminders (see
+  [Privacy](#privacy)).
+- **Parties**: filter the list, see each party's interaction count and last
+  contact, and rename, merge or delete a party, with **Undo** for merge and
+  delete. Interactions can be moved to another party or deleted (with undo).
+- **Export** a party's history, or everything, as PDF or JSON through the
+  native save dialog. **Export everything** (top-right menu) writes one
+  versioned JSON file, which can be imported into an empty ledger on a new
+  device. Imports are checked before anything is written.
+- **Back up and restore** the whole ledger as one `.crmbackup` file
+  ([guide](docs/BACKUP-RESTORE.md)). A restore is checked before it replaces
+  anything, and the current ledger is kept until the restore has succeeded.
+- **Light and dark themes** follow the system. On tablets, desktop windows,
+  Split View and folding phones, the app uses a navigation rail and shows
+  lists and details side by side when they fit, keeping your place and any
+  unsaved edit when the window changes size.
+- **Desktop keyboard shortcuts** for adding, searching and switching sections
+  ([list](docs/KEYBOARD-SHORTCUTS.md)). Closing an edited interaction asks
+  before discarding your changes.
 
-The primary SQLite database stays in the application's support directory. Core
-recording, search, follow-ups, and export generation work offline without an
-account. The destination selected in the native picker may itself be a cloud
-provider. Export files contain readable personal records: keep them in a location
-you trust. PDF/JSON exports are reports, not an encrypted restorable backup.
+### Privacy
 
-Stage 1 does not yet include app-entry PIN/biometrics, encrypted backup/restore,
-recovery kits, notifications, calendar export, attachments, or cloud sync.
+Exports (PDF and JSON) and `.crmbackup` backups are **not encrypted** and
+contain readable personal records: keep them in a location you trust. The
+destination you pick in the save dialog may itself be a cloud provider.
+
+The primary SQLite database stays in the application's support directory
+([where it lives](docs/PLATFORM-SETTINGS.md#where-the-database-lives)). Before
+a database upgrade, the app saves a copy beside it
+([details](docs/PLATFORM-SETTINGS.md#copies-made-before-a-schema-upgrade)).
+Core recording, search, follow-ups, reminders, export and backup work offline
+without an account, and the app sends nothing over the network.
+
+Reminders show the party name and a short summary. To keep those off your
+lock screen, open **More options > Settings** and turn off **Show details in
+reminders**. Reminders then say only "Follow-up due", and tapping one still
+opens the record.
+
+Stage 1 does not yet include app-entry PIN/biometrics, encrypted backups,
+recovery kits, calendar export, attachments, or cloud sync.
 Android automatic cloud backup and device-transfer extraction of app storage
 are disabled. Other operating-system backup behavior remains controlled by the
 platform and its user settings. Device security protects the current local
 database; app-level encryption follows in a separate security stage.
 
-See [Stage 1 review evidence](docs/delivery/STAGE-1-REVIEW.md) for corrections,
-migration behavior, and remaining platform-acceptance limits.
+### Platform notes
+
+| Platform | Reminders | Notes |
+| --- | --- | --- |
+| Android | Yes. Android 13+ asks for notification permission the first time a follow-up needs a reminder. Delivery is inexact and can be a few minutes late, or later with some vendors' battery savers. | Reminders come back after a restart or app update. |
+| iOS / iPadOS | Yes. Asks for permission the first time a follow-up needs a reminder. iOS keeps up to 64 pending notifications, so only the soonest 60 are scheduled at once. | iPhone Duo: the closed (outer) display is supported, with navigation in the system's side column, checked in the simulator. The open posture is not verified yet ([details](docs/IPHONE-DUO.md)). |
+| macOS | Yes. Asks for permission the first time a follow-up needs a reminder. | Apple Silicon only. Keyboard shortcuts use ⌘. |
+| Windows | No | Keyboard shortcuts use Ctrl. |
+| Linux | No | Keyboard shortcuts use Ctrl. |
+| Web demo | No | Throwaway sample data; no backup or restore. Only Esc is a shortcut, so the browser keeps its own. |
+
+Reminders have been checked with builds, automated tests and an iOS simulator
+smoke test, not yet on real devices. Platform folders and builds alone do not
+establish acceptance on every operating system. See [Stage 1 review evidence](docs/delivery/STAGE-1-REVIEW.md)
+for corrections, migration behavior, and remaining platform-acceptance limits.
+
+## Documentation
+
+- [Platform settings](docs/PLATFORM-SETTINGS.md): app identity, where the
+  database lives, upgrade copies, reminders and their permissions
+- [Backup and restore](docs/BACKUP-RESTORE.md): the `.crmbackup` format and
+  how restore checks a file
+- [Export formats](docs/EXPORT-FORMATS.md): the JSON exports
+- [Keyboard shortcuts](docs/KEYBOARD-SHORTCUTS.md)
+- [iPhone Duo](docs/IPHONE-DUO.md): what the app supports and what was tested
+- [Browser demo](docs/WEB-DEMO.md)
+- [Dependencies](docs/DEPENDENCIES.md)
+- Releasing: [Android](docs/ANDROID-RELEASE.md), [Apple](docs/APPLE-RELEASE.md),
+  [Apple setup](docs/APPLE-SETUP.md), [Play Store listing](docs/play-store/README.md)
+- [Stage 1 review evidence](docs/delivery/STAGE-1-REVIEW.md)
 
 ## Verification
 
