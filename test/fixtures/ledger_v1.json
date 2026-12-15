@@ -1,0 +1,71 @@
+{
+  "format": "my-little-crm-ledger",
+  "formatVersion": 1,
+  "encrypted": false,
+  "generatedAt": "2026-11-15T12:00:00.000Z",
+  "parties": [
+    {
+      "id": "5b7e2a90-1f3c-4d8e-b6a2-9c0d4e7f1a02",
+      "name": "BrightSure Insurance"
+    },
+    {
+      "id": "c1a4e8d2-7b3f-4a6c-8e9d-2f5b1c7a3e03",
+      "name": "Quiet Party"
+    },
+    {
+      "id": "0d8f6b1e-2c4a-4f3e-9a51-6f2b7c9d1e01",
+      "name": "Ärzte Kammer"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "9e3b1c7a-4d2f-4e8a-b5c6-1a7d9f2e4b11",
+      "partyId": "5b7e2a90-1f3c-4d8e-b6a2-9c0d4e7f1a02",
+      "timestamp": "2026-03-01T09:30:00.000Z",
+      "createdAt": "2026-03-01T09:35:12.123Z",
+      "method": "phone",
+      "contactName": "Sam Example",
+      "summary": "Claim lodged for storm damage",
+      "referenceNumbers": [
+        "CLM-1001",
+        "POL-77"
+      ],
+      "commitment": "Assessor to call back",
+      "followUp": {
+        "dueAt": "2026-03-08T02:00:00.000Z",
+        "hasTime": true,
+        "status": "completed"
+      }
+    },
+    {
+      "id": "2f6a8c1e-9b4d-4c7e-a3f5-8d1b6e9c2a12",
+      "partyId": "0d8f6b1e-2c4a-4f3e-9a51-6f2b7c9d1e01",
+      "timestamp": "2026-04-12T14:00:00.000Z",
+      "createdAt": "2026-04-12T14:01:00.000Z",
+      "method": "email",
+      "contactName": null,
+      "summary": "Überweisung bestätigt ✓",
+      "referenceNumbers": [],
+      "commitment": null,
+      "followUp": {
+        "dueAt": "2026-12-01T13:00:00.000Z",
+        "hasTime": false,
+        "status": "open"
+      }
+    },
+    {
+      "id": "7c2e9a4b-1d6f-4b8c-9e3a-5f7d2b1c8e13",
+      "partyId": "5b7e2a90-1f3c-4d8e-b6a2-9c0d4e7f1a02",
+      "timestamp": "2026-05-20T08:15:30.250Z",
+      "createdAt": "2026-05-20T08:20:00.000Z",
+      "method": "sms",
+      "contactName": "Front desk",
+      "summary": "Assessor visit confirmed",
+      "referenceNumbers": [
+        "CLM-1001"
+      ],
+      "commitment": null,
+      "followUp": null
+    }
+  ]
+}

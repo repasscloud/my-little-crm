@@ -15,11 +15,23 @@ class AppDatabase {
 
   /// Opens the persistent database (native platforms only; the web build is
   /// in-memory only and throws [UnsupportedError]).
-  static Future<AppDatabase> open({String? path, bool useFfi = false}) async {
+  ///
+  /// Before upgrading an older schema, a self-contained backup is written to
+  /// `crm.sqlite.pre-v<old>-<time>.bak` beside it (newest 3 kept); if that
+  /// fails, nothing is upgraded (#80). [writeBackup] replaces the backup
+  /// writer in tests. A failed open or upgrade closes its connection and leaves the
+  /// file as it was; it is never reset.
+  static Future<AppDatabase> open({
+    String? path,
+    bool useFfi = false,
+    @visibleForTesting
+    Future<void> Function(String from, String to)? writeBackup,
+  }) async {
     final database = await platform.openFileDatabase(
       path,
       fileName: fileName,
       useFfi: useFfi,
+      writeBackup: writeBackup,
       options: OpenDatabaseOptions(
         version: schemaVersion,
         onConfigure: (db) async {
@@ -44,11 +56,25 @@ class AppDatabase {
 
   /// A private, throwaway database that is never written to disk or browser
   /// storage: tests, and the demo (#30).
-  static Future<AppDatabase> inMemory() async {
-    final database = await platform.openMemoryDatabase();
-    await _createSchema(database);
-    await database.execute('PRAGMA foreign_keys = ON');
-    await database.execute('PRAGMA recursive_triggers = ON');
+  static Future<AppDatabase> inMemory() async =>
+      _memory(await platform.openMemoryDatabase());
+
+  /// An in-memory database used through [wrap], such as a wrapper that
+  /// counts the queries a feature runs.
+  @visibleForTesting
+  static Future<AppDatabase> debugInMemory(
+    Database Function(Database database) wrap,
+  ) async => _memory(wrap(await platform.openMemoryDatabase()));
+
+  static Future<AppDatabase> _memory(Database database) async {
+    try {
+      await _createSchema(database);
+      await database.execute('PRAGMA foreign_keys = ON');
+      await database.execute('PRAGMA recursive_triggers = ON');
+    } catch (_) {
+      await database.close();
+      rethrow;
+    }
     return AppDatabase._(database);
   }
 
@@ -169,6 +195,12 @@ class AppDatabase {
     }
   }
 
+  /// Test-only failure injection (#74): called at named points inside write
+  /// transactions (`party-inserted`, `reference-written`). Throwing from it
+  /// simulates a crash or constraint failure part-way through a write.
+  @visibleForTesting
+  void Function(String point)? debugFailpoint;
+
   Future<Party> findOrCreateParty(Party candidate) => _database.transaction(
     (transaction) async =>
         await _partyByName(candidate.name, transaction) ??
@@ -205,6 +237,37 @@ class AppDatabase {
     )).map(_party),
   );
 
+  /// Every party whose folded name contains [filter], with its interaction
+  /// count and latest interaction time, in one grouped query (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) async {
+    final folded = filter.trim().toLowerCase();
+    final rows = await _database.rawQuery(
+      '''SELECT p.id, p.name, COUNT(i.id) AS interaction_count,
+        MAX(i.timestamp) AS last_contact
+      FROM parties p LEFT JOIN interactions i ON i.party_id = p.id
+      ${folded.isEmpty ? '' : "WHERE p.name_search LIKE ? ESCAPE '\\'"}
+      GROUP BY p.id
+      ORDER BY p.name COLLATE NOCASE, p.id''',
+      [if (folded.isNotEmpty) '%${_escapeLike(folded)}%'],
+    );
+    return [
+      for (final row in rows)
+        PartySummary(
+          party: Party(id: row['id']! as String, name: row['name']! as String),
+          interactionCount: row['interaction_count']! as int,
+          lastContact: row['last_contact'] == null
+              ? null
+              : DateTime.parse(row['last_contact']! as String).toUtc(),
+        ),
+    ];
+  }
+
+  /// Makes `%`, `_` and `\` literal in a `LIKE … ESCAPE '\'` pattern.
+  static String _escapeLike(String value) => value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('%', '\\%')
+      .replaceAll('_', '\\_');
+
   Future<Party> restoreParty(Party party) async {
     await _insertParty(party, _database);
     return party;
@@ -232,20 +295,30 @@ class AppDatabase {
       where: 'id = ?',
       whereArgs: [id],
     );
-    return Party(id: id, name: name);
+    return (await _party(current.single)).copyWith(name: name);
   });
 
-  Future<void> mergeParties({
+  /// Returns the removed source party and exactly the IDs that moved (#81).
+  Future<MergeRecord> mergeParties({
     required PartyId source,
     required PartyId target,
   }) => _database.transaction((transaction) async {
     final found = await transaction.query(
       'parties',
-      columns: ['id'],
       where: 'id IN (?, ?)',
       whereArgs: [source, target],
     );
     if (found.length != 2) throw StateError('Party no longer exists');
+    final moved = [
+      for (final row in await transaction.query(
+        'interactions',
+        columns: ['id'],
+        where: 'party_id = ?',
+        whereArgs: [source],
+        orderBy: 'id',
+      ))
+        row['id']! as String,
+    ];
     await transaction.update(
       'interactions',
       {'party_id': target},
@@ -253,10 +326,60 @@ class AppDatabase {
       whereArgs: [source],
     );
     await transaction.delete('parties', where: 'id = ?', whereArgs: [source]);
+    return MergeRecord(
+      source: await _party(found.singleWhere((r) => r['id'] == source)),
+      target: target,
+      moved: moved,
+    );
   });
 
-  Future<void> deleteParty(PartyId id) =>
+  /// Undoes [mergeParties] in one transaction, or refuses without changes.
+  Future<void> unmergeParties(MergeRecord record) => _database.transaction((
+    transaction,
+  ) async {
+    await _refuseClash(record.source, transaction);
+    for (final slice in _slices(record.moved)) {
+      final rows = await transaction.query(
+        'interactions',
+        columns: ['id'],
+        where:
+            'party_id = ? AND id IN (${List.filled(slice.length, '?').join(', ')})',
+        whereArgs: [record.target, ...slice],
+      );
+      if (rows.length != slice.length) {
+        throw StateError(undoChangedMessage);
+      }
+    }
+    await _insertParty(record.source, transaction);
+    for (final slice in _slices(record.moved)) {
+      await transaction.update(
+        'interactions',
+        {'party_id': record.source.id},
+        where: 'id IN (${List.filled(slice.length, '?').join(', ')})',
+        whereArgs: slice,
+      );
+    }
+  });
+
+  /// Deletes a party and its interactions, returning everything removed so
+  /// the delete can be undone (#81).
+  Future<PartyArchive?> deleteParty(PartyId id) =>
       _database.transaction((transaction) async {
+        final rows = await transaction.query(
+          'parties',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (rows.isEmpty) return null;
+        final interactions = await _load(
+          await transaction.query(
+            'interactions',
+            where: 'party_id = ?',
+            whereArgs: [id],
+            orderBy: 'timestamp ASC, id ASC',
+          ),
+          transaction,
+        );
         // Delete interactions explicitly (rather than relying only on the
         // cascade) so the FTS delete trigger runs for each row.
         await transaction.delete(
@@ -265,23 +388,175 @@ class AppDatabase {
           whereArgs: [id],
         );
         await transaction.delete('parties', where: 'id = ?', whereArgs: [id]);
+        return PartyArchive(
+          party: await _party(rows.single),
+          interactions: interactions,
+        );
       });
 
+  /// Undoes [deleteParty] with the original IDs in one transaction, or
+  /// refuses without changes.
+  Future<void> restorePartyArchive(PartyArchive archive) =>
+      _database.transaction((transaction) async {
+        await _refuseClash(archive.party, transaction);
+        final ids = [for (final i in archive.interactions) i.id];
+        for (final slice in _slices(ids)) {
+          final existing = await transaction.query(
+            'interactions',
+            columns: ['id'],
+            where: 'id IN (${List.filled(slice.length, '?').join(', ')})',
+            whereArgs: slice,
+            limit: 1,
+          );
+          if (existing.isNotEmpty) throw StateError(undoChangedMessage);
+        }
+        await _insertParty(archive.party, transaction);
+        for (final item in archive.interactions) {
+          await _insertInteraction(transaction, item);
+        }
+      });
+
+  /// Refuses an undo when a party with [party]'s ID or folded name exists.
+  Future<void> _refuseClash(Party party, Transaction transaction) async {
+    final clash = await transaction.query(
+      'parties',
+      where: 'id = ? OR name_search = ?',
+      whereArgs: [party.id, party.name.toLowerCase()],
+      limit: 1,
+    );
+    if (clash.isNotEmpty) {
+      throw StateError(undoNameClashMessage(clash.single['name']! as String));
+    }
+  }
+
+  static Iterable<List<String>> _slices(List<String> ids) sync* {
+    const size = 500;
+    for (var start = 0; start < ids.length; start += size) {
+      yield ids.sublist(start, (start + size).clamp(0, ids.length));
+    }
+  }
+
+  /// Inserts [party]. Its [Party.createdAt] must be set by the caller (the
+  /// repository's or service's clock, or the imported value: #76).
   Future<Party> _insertParty(Party party, DatabaseExecutor executor) async {
+    final createdAt =
+        party.createdAt ??
+        (throw ArgumentError.value(party.id, 'party', 'has no createdAt'));
     await executor.insert('parties', {
       'id': party.id,
       'name': party.name,
       'name_search': party.name.toLowerCase(),
-      'created_at': _utc(DateTime.now()),
+      'created_at': _utc(createdAt),
     });
+    debugFailpoint?.call('party-inserted');
     return party;
   }
+
+  /// Finds the party named like [candidate] (or inserts [candidate]) and
+  /// saves the interaction [build] returns for it, in one transaction, so a
+  /// failed write never leaves a new, empty party behind (#74).
+  /// With [mustExist], the interaction is changed as by [updateInteraction].
+  Future<Interaction> saveWithParty(
+    Party candidate,
+    Interaction Function(Party party) build, {
+    bool mustExist = false,
+  }) => _database.transaction((transaction) async {
+    final party =
+        await _partyByName(candidate.name, transaction) ??
+        await _insertParty(candidate, transaction);
+    final item = build(party);
+    return mustExist ? _update(transaction, item) : _write(transaction, item);
+  });
+
+  /// Changes an existing interaction in place. If it was deleted meanwhile,
+  /// throws [interactionGoneMessage] instead of recreating it (#103).
+  Future<Interaction> updateInteraction(Interaction input) =>
+      _database.transaction((transaction) => _update(transaction, input));
+
+  Future<Interaction> _update(Transaction transaction, Interaction item) async {
+    final changed = await transaction.update(
+      'interactions',
+      {
+        'party_id': item.partyId,
+        'summary': item.summary,
+        'summary_search': item.summary.toLowerCase(),
+        'timestamp': _utc(item.timestamp),
+        'method': item.method.name,
+        'contact_name': item.contactName,
+        'contact_name_search': item.contactName?.toLowerCase(),
+        'commitment': item.commitment,
+        'follow_up_due_at': item.followUp == null
+            ? null
+            : _utc(item.followUp!.dueAt),
+        'follow_up_status': item.followUp?.status.name,
+        'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+      },
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    if (changed == 0) throw StateError(interactionGoneMessage);
+    await transaction.delete(
+      'interaction_references',
+      where: 'interaction_id = ?',
+      whereArgs: [item.id],
+    );
+    for (final reference in item.referenceNumbers) {
+      await transaction.insert('interaction_references', {
+        'interaction_id': item.id,
+        'value': reference,
+        'value_search': reference.toLowerCase(),
+      });
+      debugFailpoint?.call('reference-written');
+    }
+    final createdAt = await transaction.query(
+      'interactions',
+      columns: ['created_at'],
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    return item.copyWith(
+      createdAt: DateTime.parse(createdAt.single['created_at']! as String),
+    );
+  }
+
+  /// Marks an open follow-up completed in one statement, without rewriting
+  /// the rest of the record from a possibly stale copy. Returns whether a
+  /// follow-up was changed.
+  Future<bool> completeFollowUp(InteractionId id) async =>
+      await _database.update(
+        'interactions',
+        {'follow_up_status': FollowUpStatus.completed.name},
+        where: 'id = ? AND follow_up_status = ?',
+        whereArgs: [id, FollowUpStatus.open.name],
+      ) >
+      0;
+
+  /// Every party and interaction (with references) read in one transaction,
+  /// so a concurrent rename, merge or new record cannot leave an
+  /// interaction pointing at a party missing from the result (#74).
+  Future<(List<Party>, List<Interaction>)> snapshot() => _database.transaction((
+    transaction,
+  ) async {
+    final parties = await Future.wait(
+      (await transaction.query(
+        'parties',
+        orderBy: 'name COLLATE NOCASE',
+      )).map(_party),
+    );
+    final interactions = await _load(
+      await transaction.query('interactions', orderBy: 'timestamp ASC, id ASC'),
+      transaction,
+    );
+    return (parties, interactions);
+  });
 
   Future<Interaction> saveInteraction(Interaction input) =>
       _database.transaction((transaction) => _write(transaction, input));
 
   /// Imports a whole ledger in one transaction. The emptiness check runs
   /// inside it too, so an interrupted or failed import leaves nothing behind.
+  /// Rows are plainly inserted, never replaced, so a repeated ID fails the
+  /// import instead of silently collapsing two records into one (#63).
   Future<void> importLedger({
     required List<Party> parties,
     required List<Interaction> interactions,
@@ -296,8 +571,17 @@ class AppDatabase {
     for (final party in parties) {
       await _insertParty(party, transaction);
     }
+    // The UNIQUE NOCASE constraint only folds ASCII; lookups fold Unicode via
+    // name_search, so "Ärzte" and "ärzte" must be refused here too (#77).
+    final clashes = await transaction.rawQuery(
+      'SELECT name_search FROM parties GROUP BY name_search '
+      'HAVING COUNT(*) > 1 LIMIT 1',
+    );
+    if (clashes.isNotEmpty) {
+      throw StateError('Two parties have the same name apart from case');
+    }
     for (final item in interactions) {
-      await _write(transaction, item);
+      await _insertInteraction(transaction, item);
     }
   });
 
@@ -310,51 +594,62 @@ class AppDatabase {
       });
 
   Future<Interaction> _write(Transaction transaction, Interaction input) async {
-    {
-      final existing = await transaction.query(
-        'interactions',
-        columns: ['created_at'],
-        where: 'id = ?',
-        whereArgs: [input.id],
-      );
-      final item = existing.isEmpty
-          ? input
-          : input.copyWith(
-              createdAt: DateTime.parse(
-                existing.single['created_at'] as String,
-              ),
-            );
-      await transaction.insert('interactions', {
-        'id': item.id,
-        'party_id': item.partyId,
-        'summary': item.summary,
-        'summary_search': item.summary.toLowerCase(),
-        'timestamp': _utc(item.timestamp),
-        'created_at': _utc(item.createdAt),
-        'method': item.method.name,
-        'contact_name': item.contactName,
-        'contact_name_search': item.contactName?.toLowerCase(),
-        'commitment': item.commitment,
-        'follow_up_due_at': item.followUp == null
-            ? null
-            : _utc(item.followUp!.dueAt),
-        'follow_up_status': item.followUp?.status.name,
-        'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await transaction.delete(
-        'interaction_references',
-        where: 'interaction_id = ?',
-        whereArgs: [item.id],
-      );
-      for (final reference in item.referenceNumbers) {
-        await transaction.insert('interaction_references', {
-          'interaction_id': item.id,
-          'value': reference,
-          'value_search': reference.toLowerCase(),
-        });
-      }
-      return item;
+    final existing = await transaction.query(
+      'interactions',
+      columns: ['created_at'],
+      where: 'id = ?',
+      whereArgs: [input.id],
+    );
+    final item = existing.isEmpty
+        ? input
+        : input.copyWith(
+            createdAt: DateTime.parse(existing.single['created_at'] as String),
+          );
+    await transaction.delete(
+      'interaction_references',
+      where: 'interaction_id = ?',
+      whereArgs: [item.id],
+    );
+    return _insertInteraction(
+      transaction,
+      item,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Inserts an interaction and its references. Without [conflictAlgorithm]
+  /// an existing ID (or a repeated reference) throws.
+  Future<Interaction> _insertInteraction(
+    Transaction transaction,
+    Interaction item, {
+    ConflictAlgorithm? conflictAlgorithm,
+  }) async {
+    await transaction.insert('interactions', {
+      'id': item.id,
+      'party_id': item.partyId,
+      'summary': item.summary,
+      'summary_search': item.summary.toLowerCase(),
+      'timestamp': _utc(item.timestamp),
+      'created_at': _utc(item.createdAt),
+      'method': item.method.name,
+      'contact_name': item.contactName,
+      'contact_name_search': item.contactName?.toLowerCase(),
+      'commitment': item.commitment,
+      'follow_up_due_at': item.followUp == null
+          ? null
+          : _utc(item.followUp!.dueAt),
+      'follow_up_status': item.followUp?.status.name,
+      'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+    }, conflictAlgorithm: conflictAlgorithm);
+    for (final reference in item.referenceNumbers) {
+      await transaction.insert('interaction_references', {
+        'interaction_id': item.id,
+        'value': reference,
+        'value_search': reference.toLowerCase(),
+      });
+      debugFailpoint?.call('reference-written');
     }
+    return item;
   }
 
   Future<Interaction?> getInteraction(InteractionId id) async {
@@ -399,7 +694,8 @@ class AppDatabase {
     RecentCursor? after,
   }) async {
     final rows = await _database.rawQuery(
-      '''SELECT i.*, p.name AS party_name FROM interactions i
+      '''SELECT i.*, p.name AS party_name, p.created_at AS party_created_at
+      FROM interactions i
       JOIN parties p ON p.id = i.party_id
       ${after == null ? '' : 'WHERE i.timestamp < ? OR (i.timestamp = ? AND i.id < ?)'}
       ORDER BY i.timestamp DESC, i.id DESC
@@ -420,6 +716,9 @@ class AppDatabase {
           party: Party(
             id: items[index].partyId,
             name: rows[index]['party_name']! as String,
+            createdAt: DateTime.parse(
+              rows[index]['party_created_at']! as String,
+            ).toUtc(),
           ),
           interaction: items[index],
         ),
@@ -435,6 +734,38 @@ class AppDatabase {
     ),
   );
 
+  Future<List<Interaction>> completedFollowUps({required int limit}) async =>
+      _load(
+        await _database.query(
+          'interactions',
+          where: 'follow_up_status = ?',
+          whereArgs: [FollowUpStatus.completed.name],
+          orderBy: 'follow_up_due_at DESC, id',
+          limit: limit,
+        ),
+      );
+
+  /// One conditional UPDATE, so the check and the change are atomic.
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  }) async =>
+      await _database.update(
+        'interactions',
+        {'follow_up_status': status.name},
+        where:
+            'id = ? AND follow_up_due_at = ? AND follow_up_has_time = ? '
+            'AND follow_up_status = ?',
+        whereArgs: [
+          id,
+          _utc(expected.dueAt),
+          expected.hasTime ? 1 : 0,
+          expected.status.name,
+        ],
+      ) ==
+      1;
+
   /// The full-text MATCH expression for [query]: each word as a quoted
   /// prefix term, all of them required. Terms are separated by spaces, which
   /// is an implicit AND in FTS5 and in both FTS4 query syntaxes. A bare `AND`
@@ -449,60 +780,99 @@ class AppDatabase {
           .map((m) => fts4 ? '"${m.group(0)}*"' : '"${m.group(0)}"*')
           .join(' ');
 
-  Future<List<Interaction>> searchInteractions(String query) async {
-    if (query.trim().isEmpty) return [];
-    final escaped = query
-        .trim()
-        .toLowerCase()
-        .replaceAll('\\', '\\\\')
-        .replaceAll('%', '\\%')
-        .replaceAll('_', '\\_');
-    final like = '%$escaped%';
-    // Inspect the persisted virtual table: reopening must keep its query dialect
-    // even if this device also supports another FTS module.
-    final schema = await _database.rawQuery(
-      "SELECT sql FROM sqlite_master WHERE name = 'interaction_search'",
-    );
-    final usesFts4 = RegExp(
-      r'USING\s+fts4\b',
-      caseSensitive: false,
-    ).hasMatch(schema.single['sql'] as String);
+  /// Every match, best first (see [searchEntries]).
+  Future<List<Interaction>> searchInteractions(String query) async => [
+    for (final entry in await searchEntries(query, limit: null))
+      entry.interaction,
+  ];
+
+  /// One page of matches joined with their party name, ordered by rank, then
+  /// newest first, then by ID, and continuing strictly after [after] (#69).
+  /// A null [limit] returns every match.
+  Future<List<SearchEntry>> searchEntries(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) async {
+    final folded = query.trim().toLowerCase();
+    if (folded.isEmpty) return [];
+    final like = '%${_escapeLike(folded)}%';
+    final usesFts4 = await _usesFts4();
     final tokens = matchExpression(query, fts4: usesFts4);
-    return _load(
-      await _database.rawQuery(
-        '''SELECT DISTINCT i.* FROM interactions i
-      JOIN parties p ON p.id = i.party_id LEFT JOIN interaction_references r ON r.interaction_id = i.id
-      WHERE i.id IN (SELECT id FROM interaction_search WHERE summary MATCH ?)
-      OR i.summary_search LIKE ? ESCAPE '\\' OR p.name_search LIKE ? ESCAPE '\\' OR i.contact_name_search LIKE ? ESCAPE '\\' OR r.value_search LIKE ? ESCAPE '\\'
-      ORDER BY CASE
-        WHEN EXISTS (SELECT 1 FROM interaction_references exact_ref
-          WHERE exact_ref.interaction_id = i.id AND exact_ref.value_search = ?) THEN 0
-        WHEN p.name_search = ? OR i.contact_name_search = ? OR i.summary_search = ? THEN 1
-        ELSE 2 END, i.timestamp DESC, i.id''',
-        [
-          tokens.isEmpty ? '""' : tokens,
-          like,
-          like,
-          like,
-          like,
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
+    final rows = await _database.rawQuery(
+      '''SELECT * FROM (
+        SELECT i.*, p.name AS party_name, CASE
+          WHEN EXISTS (SELECT 1 FROM interaction_references exact_ref
+            WHERE exact_ref.interaction_id = i.id AND exact_ref.value_search = ?) THEN 0
+          WHEN p.name_search = ? OR i.contact_name_search = ? OR i.summary_search = ? THEN 1
+          ELSE 2 END AS search_rank
+        FROM interactions i JOIN parties p ON p.id = i.party_id
+        WHERE i.id IN (SELECT id FROM interaction_search WHERE summary MATCH ?)
+        OR i.summary_search LIKE ? ESCAPE '\\' OR p.name_search LIKE ? ESCAPE '\\'
+        OR i.contact_name_search LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM interaction_references r
+          WHERE r.interaction_id = i.id AND r.value_search LIKE ? ESCAPE '\\'))
+      ${after == null ? '' : 'WHERE search_rank > ? OR (search_rank = ? AND (timestamp < ? OR (timestamp = ? AND id > ?)))'}
+      ORDER BY search_rank, timestamp DESC, id
+      LIMIT ?''',
+      [
+        folded,
+        folded,
+        folded,
+        folded,
+        tokens.isEmpty ? '""' : tokens,
+        like,
+        like,
+        like,
+        like,
+        if (after != null) ...[
+          after.rank,
+          after.rank,
+          _utc(after.timestamp),
+          _utc(after.timestamp),
+          after.id,
         ],
-      ),
+        limit ?? -1, // SQLite treats a negative limit as no limit.
+      ],
     );
+    final items = await _load(rows);
+    return [
+      for (var index = 0; index < rows.length; index++)
+        SearchEntry(
+          party: Party(
+            id: items[index].partyId,
+            name: rows[index]['party_name']! as String,
+          ),
+          interaction: items[index],
+          rank: rows[index]['search_rank']! as int,
+        ),
+    ];
   }
+
+  bool? _fts4;
+
+  /// Inspects the persisted virtual table once: reopening must keep its query
+  /// dialect even if this device also supports another FTS module.
+  Future<bool> _usesFts4() async =>
+      _fts4 ??= RegExp(r'USING\s+fts4\b', caseSensitive: false).hasMatch(
+        (await _database.rawQuery(
+              "SELECT sql FROM sqlite_master WHERE name = 'interaction_search'",
+            )).single['sql']!
+            as String,
+      );
 
   /// Builds interactions from rows, loading all their references in batched
   /// queries instead of one query per row.
-  Future<List<Interaction>> _load(List<Map<String, Object?>> rows) async {
+  Future<List<Interaction>> _load(
+    List<Map<String, Object?>> rows, [
+    DatabaseExecutor? executor,
+  ]) async {
     final ids = [for (final row in rows) row['id']! as String];
     final references = <String, List<String>>{};
     const chunk = 500;
     for (var start = 0; start < ids.length; start += chunk) {
       final slice = ids.sublist(start, (start + chunk).clamp(0, ids.length));
-      for (final row in await _database.query(
+      for (final row in await (executor ?? _database).query(
         'interaction_references',
         columns: ['interaction_id', 'value'],
         where:
@@ -521,8 +891,11 @@ class AppDatabase {
     ];
   }
 
-  Future<Party> _party(Map<String, Object?> row) async =>
-      Party(id: row['id']! as String, name: row['name']! as String);
+  Future<Party> _party(Map<String, Object?> row) async => Party(
+    id: row['id']! as String,
+    name: row['name']! as String,
+    createdAt: DateTime.parse(row['created_at']! as String).toUtc(),
+  );
   Future<Interaction> _interaction(Map<String, Object?> row) async =>
       (await _load([row])).single;
 
@@ -572,6 +945,9 @@ class AppDatabase {
     where: "type = 'index' AND name = ?",
     whereArgs: [name],
   )).isNotEmpty;
+
+  @visibleForTesting
+  bool get debugIsOpen => _database.isOpen;
 
   Future<void> close() => _database.close();
 }
