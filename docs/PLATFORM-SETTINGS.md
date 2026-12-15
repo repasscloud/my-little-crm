@@ -199,6 +199,46 @@ key. On macOS, GitHub release builds are currently ad-hoc signed
 can ask the user to allow an app with a different signature to access it.
 Developer ID or Mac App Store signing with a fixed Team ID avoids this.
 
+### Copies made before a schema upgrade
+
+When an app update raises the database schema version, `AppDatabase.open`
+first writes a backup in the same folder (#80):
+
+```
+crm.sqlite.pre-v<old version>-<UTC yyyyMMddTHHmmssSSS>Z.bak
+```
+
+- **The backup is one self-contained SQLite file.** It is written with
+  `VACUUM INTO`, so it includes anything still in a `crm.sqlite-wal` file.
+  There are never `.bak-wal` or `.bak-shm` files to keep with it. On SQLite
+  older than 3.27 (Android 7–10) the WAL is folded into `crm.sqlite` with a
+  checkpoint and the file is copied instead. The result is still one file.
+- **No write is in progress.** The version check and `VACUUM INTO` run on a
+  short read-only connection, which is closed before the upgrade opens the
+  file for writing.
+- **A failed backup stops the upgrade.** The backup is written under a
+  temporary name and renamed only when it is complete. If writing fails, the
+  partial file is deleted, the upgrade does not run, and `crm.sqlite` is
+  untouched. The app shows its startup error with **Try again** (#72).
+- **Only the newest 3 backups are kept.** Older ones are deleted after a
+  successful backup.
+- **Only native files are backed up.** The web build and the demo use
+  in-memory databases and never write backups.
+
+To restore a backup:
+
+1. Quit the app.
+2. Move `crm.sqlite` out of the folder, together with any `crm.sqlite-wal`
+   and `crm.sqlite-shm` files. Leaving an old `-wal` or `-shm` file behind
+   would mix it with the restored file.
+3. Copy the `.bak` file to `crm.sqlite`.
+
+The next launch upgrades the restored file again, writing a new backup first.
+
+`test/data/pre_migration_backup_test.dart` covers this on schema 1, 2 and 3
+fixture files, including a WAL-mode file and these restore steps followed
+literally.
+
 ## Tests and CI tied to these settings
 
 | Test | What it depends on | Update when |
