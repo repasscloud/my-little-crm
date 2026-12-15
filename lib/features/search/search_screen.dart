@@ -7,8 +7,12 @@ import '../interactions/interaction_editor.dart';
 import '../../core/log.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.service});
+  const SearchScreen({super.key, required this.service, this.controller});
   final CrmService service;
+
+  /// The query text, owned by the caller so it outlives this screen (the home
+  /// shell keeps it across layout and destination changes, #64).
+  final TextEditingController? controller;
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
@@ -24,6 +28,8 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     // Re-run the query after any edit, move, delete or undo.
     widget.service.revision.addListener(_rerun);
+    final initial = widget.controller?.text ?? '';
+    if (initial.trim().isNotEmpty) _search(initial);
   }
 
   @override
@@ -64,6 +70,7 @@ class _SearchScreenState extends State<SearchScreen> {
       Padding(
         padding: const EdgeInsets.all(16),
         child: TextField(
+          controller: widget.controller,
           autofocus: true,
           onChanged: _search,
           decoration: const InputDecoration(

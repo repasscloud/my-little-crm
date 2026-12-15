@@ -10,12 +10,17 @@ class PartyListScreen extends StatefulWidget {
     required this.service,
     this.onSelect,
     this.selectedId,
+    this.showChevron,
   });
   final CrmService service;
 
-  /// Two-pane mode: report the tapped party instead of pushing its history.
+  /// Report the tapped party instead of pushing its history.
   final ValueChanged<Party>? onSelect;
   final PartyId? selectedId;
+
+  /// Whether rows show a chevron (they open a page); defaults to whether
+  /// [onSelect] is null.
+  final bool? showChevron;
   @override
   State<PartyListScreen> createState() => _PartyListScreenState();
 }
@@ -70,7 +75,7 @@ class _PartyListScreenState extends State<PartyListScreen> {
             ListTile(
               title: Text(party.name),
               selected: party.id == widget.selectedId,
-              trailing: widget.onSelect == null
+              trailing: widget.showChevron ?? widget.onSelect == null
                   ? const Icon(Icons.chevron_right)
                   : null,
               onTap: () {

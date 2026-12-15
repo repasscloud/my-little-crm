@@ -5,6 +5,7 @@ import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../../core/log.dart';
 import '../interactions/interaction_editor.dart';
+import '../reminders/reminders.dart';
 import 'follow_up_ticker.dart';
 
 class FollowUpsScreen extends StatefulWidget {
@@ -128,10 +129,12 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
       if (data.items.isEmpty && data.completed.isEmpty) {
         return const Center(child: Text('No outstanding follow-ups'));
       }
+      // The hint only shows when there are open follow-ups to remind about.
       String partyName(Interaction item) =>
           data.partyNames[item.partyId] ?? 'Unknown party';
       return ListView(
         children: [
+          const ReminderPermissionHint(),
           if (data.items.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
