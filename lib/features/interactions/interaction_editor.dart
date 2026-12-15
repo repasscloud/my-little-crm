@@ -8,6 +8,7 @@ import '../../core/widgets/status_views.dart';
 import '../../domain/models.dart';
 import '../../domain/crm_service.dart';
 import 'communication_method_icon.dart';
+import 'editor_fold.dart';
 import '../../core/log.dart';
 
 /// Windows at least this wide use a dialog instead of a bottom sheet (#31).
@@ -31,8 +32,9 @@ Future<void> editInteraction(
   await Navigator.of(context).push(
     _EditorRoute(
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      editor: (key, inDialog) => InteractionEditor(
+      editor: (key, inDialog, keyboardUp) => InteractionEditor(
         key: key,
+        keyboardUp: keyboardUp,
         service: service,
         existing: existing,
         partyName: partyName,
@@ -50,7 +52,7 @@ Future<void> editInteraction(
 /// [GlobalKey]) when it switches.
 class _EditorRoute extends PopupRoute<void> {
   _EditorRoute({required this.editor, required this.barrierLabel});
-  final Widget Function(Key key, bool inDialog) editor;
+  final Widget Function(Key key, bool inDialog, bool keyboardUp) editor;
   final _editorKey = GlobalKey<_InteractionEditorState>(
     debugLabel: 'interaction editor',
   );
@@ -78,67 +80,85 @@ class _EditorRoute extends PopupRoute<void> {
   ) => LayoutBuilder(
     builder: (context, constraints) {
       final inDialog = constraints.maxWidth >= editorDialogMinWidth;
-      final child = editor(_editorKey, inDialog);
-      if (inDialog) {
-        return FadeTransition(
-          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-          child: SafeArea(
-            child: Dialog(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: child,
-              ),
-            ),
-          ),
-        );
-      }
-      final sides = MediaQuery.paddingOf(context);
-      return MediaQuery.removePadding(
-        context: context,
-        removeTop: true,
-        // Keep the sheet out of a side inset: a landscape notch, or the
-        // iPhone Duo's status bar column (#65).
-        child: Padding(
-          padding: EdgeInsets.only(left: sides.left, right: sides.right),
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: AnimatedBuilder(
-              animation: animation,
-              // Slides by the sheet's own height, so a drag tracks the finger.
-              builder: (context, sheet) => FractionalTranslation(
-                translation: Offset(0, 1 - animation.value),
-                child: sheet,
-              ),
-              child: Semantics(
-                scopesRoute: true,
-                namesRoute: true,
-                explicitChildNodes: true,
-                label: MaterialLocalizations.of(context).bottomSheetLabel,
-                child: BottomSheet(
-                  animationController: controller,
-                  onClosing: () {
-                    if (!isCurrent) return;
-                    final editor = _editorKey.currentState;
-                    if (editor != null && editor.saving) {
-                      // A save is in progress: it closes the editor itself.
-                      controller!.forward();
-                    } else if (editor != null && editor.dirty) {
-                      // Unsaved changes: slide back up and ask first.
-                      controller!.forward();
-                      editor.confirmDiscard();
-                    } else {
-                      navigator?.pop();
-                    }
-                  },
-                  builder: (_) => child,
-                ),
-              ),
-            ),
-          ),
+      // Read here, before the dialog or the fold frame takes the keyboard
+      // out of the editor's view insets.
+      final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final child = editor(_editorKey, inDialog, keyboardUp);
+      // Off the fold, where one is reported (#67); a Builder so the sheet
+      // and dialog below read the frame's window, not the route's.
+      return EditorFoldFrame(
+        child: Builder(
+          builder: (context) => inDialog
+              ? _dialog(animation, child)
+              : _sheet(context, animation, child),
         ),
       );
     },
   );
+
+  Widget _dialog(Animation<double> animation, Widget child) => FadeTransition(
+    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+    child: SafeArea(
+      child: Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: child,
+        ),
+      ),
+    ),
+  );
+
+  Widget _sheet(
+    BuildContext context,
+    Animation<double> animation,
+    Widget child,
+  ) {
+    final sides = MediaQuery.paddingOf(context);
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      // Keep the sheet out of a side inset: a landscape notch, or the
+      // iPhone Duo's status bar column (#65).
+      child: Padding(
+        padding: EdgeInsets.only(left: sides.left, right: sides.right),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: AnimatedBuilder(
+            animation: animation,
+            // Slides by the sheet's own height, so a drag tracks the finger.
+            builder: (context, sheet) => FractionalTranslation(
+              translation: Offset(0, 1 - animation.value),
+              child: sheet,
+            ),
+            child: Semantics(
+              scopesRoute: true,
+              namesRoute: true,
+              explicitChildNodes: true,
+              label: MaterialLocalizations.of(context).bottomSheetLabel,
+              child: BottomSheet(
+                animationController: controller,
+                onClosing: () {
+                  if (!isCurrent) return;
+                  final editor = _editorKey.currentState;
+                  if (editor != null && editor.saving) {
+                    // A save is in progress: it closes the editor itself.
+                    controller!.forward();
+                  } else if (editor != null && editor.dirty) {
+                    // Unsaved changes: slide back up and ask first.
+                    controller!.forward();
+                    editor.confirmDiscard();
+                  } else {
+                    navigator?.pop();
+                  }
+                },
+                builder: (_) => child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class InteractionEditor extends StatefulWidget {
@@ -148,6 +168,7 @@ class InteractionEditor extends StatefulWidget {
     this.existing,
     this.partyName,
     this.inDialog = false,
+    this.keyboardUp = false,
   });
   final CrmService service;
   final Interaction? existing;
@@ -155,6 +176,9 @@ class InteractionEditor extends StatefulWidget {
 
   /// A dialog already keeps clear of the keyboard and system bars.
   final bool inDialog;
+
+  /// An on-screen keyboard is up (a hardware keyboard reports none).
+  final bool keyboardUp;
   @override
   State<InteractionEditor> createState() => _InteractionEditorState();
 }
@@ -162,6 +186,7 @@ class InteractionEditor extends StatefulWidget {
 class _InteractionEditorState extends State<InteractionEditor> {
   final form = GlobalKey<FormState>();
   final _partyFocus = FocusNode();
+  final _summaryFocus = FocusNode();
   late final party = TextEditingController(text: widget.partyName);
   late final summary = TextEditingController(text: widget.existing?.summary);
   late final contact = TextEditingController(
@@ -287,11 +312,24 @@ class _InteractionEditorState extends State<InteractionEditor> {
       controller.dispose();
     }
     _partyFocus.dispose();
+    _summaryFocus.dispose();
     super.dispose();
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    // One save at a time, whether from the form's button or the keyboard
+    // bar (#67).
+    if (saving) return;
+    if (!form.currentState!.validate()) {
+      // Bring the first field to fix into view (it may be under the
+      // keyboard), with its message.
+      if (party.text.trim().isEmpty) {
+        _partyFocus.requestFocus();
+      } else if (summary.text.trim().isEmpty) {
+        _summaryFocus.requestFocus();
+      }
+      return;
+    }
     setState(() {
       saving = true;
       error = null;
@@ -424,6 +462,25 @@ class _InteractionEditorState extends State<InteractionEditor> {
     }
   }
 
+  Future<void> _pickFollowUpDate() async {
+    final value = await date(due ?? widget.service.clock.now().toLocal());
+    if (value != null && mounted) {
+      setState(() {
+        // Keep a chosen time when only the day changes.
+        due = dueHasTime
+            ? DateTime(
+                value.year,
+                value.month,
+                value.day,
+                due!.hour,
+                due!.minute,
+              )
+            : value;
+        reopeningFollowUp = true;
+      });
+    }
+  }
+
   Future<void> _pickDueTime() async {
     final time = await showTimePicker(
       context: context,
@@ -484,262 +541,263 @@ class _InteractionEditorState extends State<InteractionEditor> {
         // Keep clear of the keyboard and, on edge-to-edge Android, the system
         // navigation bar (#22). When the keyboard is up it already covers the
         // nav bar, so take whichever is larger rather than summing them.
-        24 +
-            (widget.inDialog
-                ? 0
-                : math.max(
-                    MediaQuery.viewInsetsOf(context).bottom,
-                    MediaQuery.viewPaddingOf(context).bottom,
-                  )),
+        widget.inDialog
+            ? 0
+            : math.max(
+                MediaQuery.viewInsetsOf(context).bottom,
+                MediaQuery.viewPaddingOf(context).bottom,
+              ),
       ),
       child: Form(
         key: form,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.existing == null
-                    ? 'New interaction'
-                    : 'Edit interaction',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              RawAutocomplete<Party>(
-                textEditingController: party,
-                focusNode: _partyFocus,
-                displayStringForOption: (value) => value.name,
-                optionsBuilder: (value) => value.text.trim().isEmpty
-                    ? const Iterable<Party>.empty()
-                    : _parties.where(
-                        (p) => p.name.toLowerCase().contains(
-                          value.text.trim().toLowerCase(),
-                        ),
-                      ),
-                fieldViewBuilder:
-                    (context, controller, focusNode, onSubmitted) =>
-                        TextFormField(
-                          key: const Key('party-name'),
-                          controller: controller,
-                          focusNode: focusNode,
-                          decoration: InputDecoration(
-                            labelText: 'Company or person',
-                            helperText: widget.existing == null
-                                ? null
-                                : 'Change this to move the interaction '
-                                      'to another party',
-                          ),
-                          validator: (s) => s == null || s.trim().isEmpty
-                              ? 'Enter a company or person'
-                              : null,
-                        ),
-                optionsViewBuilder: (context, onSelected, options) => Align(
-                  alignment: Alignment.topLeft,
-                  child: Material(
-                    elevation: 4,
-                    // As wide as the field and only as tall as its rows
-                    // (at most a third of the window), not a fixed box (#84).
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height / 3,
-                      ),
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        children: [
-                          for (final option in options)
-                            ListTile(
-                              title: Text(option.name),
-                              onTap: () => onSelected(option),
-                            ),
-                        ],
-                      ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      widget.existing == null
+                          ? 'New interaction'
+                          : 'Edit interaction',
+                      style: Theme.of(context).textTheme.headlineSmall,
                     ),
-                  ),
-                ),
-              ),
-              TextFormField(
-                key: const Key('summary'),
-                controller: summary,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'What was discussed?',
-                ),
-                validator: (s) => s == null || s.trim().isEmpty
-                    ? 'Enter a discussion summary'
-                    : null,
-              ),
-              DropdownButtonFormField<CommunicationMethod>(
-                initialValue: method,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Method'),
-                items: [
-                  for (final value in CommunicationMethod.values)
-                    DropdownMenuItem(
-                      value: value,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(value.icon, size: 20),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              value.label,
-                              overflow: TextOverflow.ellipsis,
+                    RawAutocomplete<Party>(
+                      textEditingController: party,
+                      focusNode: _partyFocus,
+                      displayStringForOption: (value) => value.name,
+                      optionsBuilder: (value) => value.text.trim().isEmpty
+                          ? const Iterable<Party>.empty()
+                          : _parties.where(
+                              (p) => p.name.toLowerCase().contains(
+                                value.text.trim().toLowerCase(),
+                              ),
+                            ),
+                      fieldViewBuilder:
+                          (context, controller, focusNode, onSubmitted) =>
+                              TextFormField(
+                                key: const Key('party-name'),
+                                controller: controller,
+                                focusNode: focusNode,
+                                decoration: InputDecoration(
+                                  labelText: 'Company or person',
+                                  helperText: widget.existing == null
+                                      ? null
+                                      : 'Change this to move the interaction '
+                                            'to another party',
+                                ),
+                                validator: (s) => s == null || s.trim().isEmpty
+                                    ? 'Enter a company or person'
+                                    : null,
+                              ),
+                      optionsViewBuilder: (context, onSelected, options) =>
+                          Align(
+                            alignment: Alignment.topLeft,
+                            child: Material(
+                              elevation: 4,
+                              // As wide as the field and only as tall as its rows
+                              // (at most a third of the window), not a fixed box (#84).
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight:
+                                      MediaQuery.sizeOf(context).height / 3,
+                                ),
+                                child: ListView(
+                                  shrinkWrap: true,
+                                  padding: EdgeInsets.zero,
+                                  children: [
+                                    for (final option in options)
+                                      ListTile(
+                                        title: Text(option.name),
+                                        onTap: () => onSelected(option),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                        ],
+                    ),
+                    TextFormField(
+                      key: const Key('summary'),
+                      controller: summary,
+                      focusNode: _summaryFocus,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'What was discussed?',
+                      ),
+                      validator: (s) => s == null || s.trim().isEmpty
+                          ? 'Enter a discussion summary'
+                          : null,
+                    ),
+                    DropdownButtonFormField<CommunicationMethod>(
+                      initialValue: method,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Method'),
+                      items: [
+                        for (final value in CommunicationMethod.values)
+                          DropdownMenuItem(
+                            value: value,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(value.icon, size: 20),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(
+                                    value.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() {
+                        method = v!;
+                      }),
+                    ),
+                    TextFormField(
+                      controller: contact,
+                      decoration: const InputDecoration(
+                        labelText: 'Contact name (optional)',
                       ),
                     ),
-                ],
-                onChanged: (v) => setState(() {
-                  method = v!;
-                }),
-              ),
-              TextFormField(
-                controller: contact,
-                decoration: const InputDecoration(
-                  labelText: 'Contact name (optional)',
-                ),
-              ),
-              TextFormField(
-                controller: references,
-                decoration: const InputDecoration(
-                  labelText: 'Reference numbers (comma separated)',
-                ),
-              ),
-              TextFormField(
-                controller: commitment,
-                decoration: const InputDecoration(
-                  labelText: 'Agreement or promise (optional)',
-                ),
-              ),
-              TextButton(
-                onPressed: () async {
-                  final value = await date(timestamp);
-                  if (value != null && context.mounted) {
-                    final time = await showTimePicker(
-                      context: context,
-                      initialTime: TimeOfDay.fromDateTime(timestamp),
-                    );
-                    if (!mounted) return;
-                    // Cancelling the time keeps the new day at the old
-                    // time, rather than dropping the day (#89).
-                    final at = time ?? TimeOfDay.fromDateTime(timestamp);
-                    setState(() {
-                      timestamp = DateTime(
-                        value.year,
-                        value.month,
-                        value.day,
-                        at.hour,
-                        at.minute,
-                      );
-                    });
-                  }
-                },
-                child: Text('Occurred: ${format.dateTime(timestamp)}'),
-              ),
-              if (timestamp.isAfter(now))
-                const _Hint(
-                  key: Key('future-date-hint'),
-                  'This date is in the future. You can still save it.',
-                ),
-              TextButton(
-                onPressed: () async {
-                  final value = await date(
-                    due ?? widget.service.clock.now().toLocal(),
-                  );
-                  if (value != null && mounted) {
-                    setState(() {
-                      // Keep a chosen time when only the day changes.
-                      due = dueHasTime
-                          ? DateTime(
+                    TextFormField(
+                      controller: references,
+                      decoration: const InputDecoration(
+                        labelText: 'Reference numbers (comma separated)',
+                      ),
+                    ),
+                    TextFormField(
+                      controller: commitment,
+                      decoration: const InputDecoration(
+                        labelText: 'Agreement or promise (optional)',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final value = await date(timestamp);
+                        if (value != null && context.mounted) {
+                          final time = await showTimePicker(
+                            context: context,
+                            initialTime: TimeOfDay.fromDateTime(timestamp),
+                          );
+                          if (!mounted) return;
+                          // Cancelling the time keeps the new day at the old
+                          // time, rather than dropping the day (#89).
+                          final at = time ?? TimeOfDay.fromDateTime(timestamp);
+                          setState(() {
+                            timestamp = DateTime(
                               value.year,
                               value.month,
                               value.day,
-                              due!.hour,
-                              due!.minute,
-                            )
-                          : value;
-                      reopeningFollowUp = true;
-                    });
-                  }
-                },
-                child: Text(
-                  due == null
-                      ? 'Add follow-up date'
-                      : 'Follow-up: ${dueHasTime ? format.dateTime(due!) : format.date(due!)}',
-                ),
-              ),
-              if (due != null)
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [
+                              at.hour,
+                              at.minute,
+                            );
+                          });
+                        }
+                      },
+                      child: Text('Occurred: ${format.dateTime(timestamp)}'),
+                    ),
+                    if (timestamp.isAfter(now))
+                      const _Hint(
+                        key: Key('future-date-hint'),
+                        'This date is in the future. You can still save it.',
+                      ),
                     TextButton(
-                      key: const Key('follow-up-time'),
-                      onPressed: _pickDueTime,
+                      onPressed: _pickFollowUpDate,
                       child: Text(
-                        dueHasTime
-                            ? 'Change due time'
-                            : 'Add due time (optional)',
+                        due == null
+                            ? 'Add follow-up date'
+                            : 'Follow-up: ${dueHasTime ? format.dateTime(due!) : format.date(due!)}',
                       ),
                     ),
-                    if (dueHasTime)
-                      TextButton(
-                        onPressed: () => setState(() {
-                          due = DateTime(due!.year, due!.month, due!.day);
-                          dueHasTime = false;
-                          reopeningFollowUp = true;
-                        }),
-                        child: const Text('Remove time'),
+                    if (due != null)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          TextButton(
+                            key: const Key('follow-up-time'),
+                            onPressed: _pickDueTime,
+                            child: Text(
+                              dueHasTime
+                                  ? 'Change due time'
+                                  : 'Add due time (optional)',
+                            ),
+                          ),
+                          if (dueHasTime)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                due = DateTime(due!.year, due!.month, due!.day);
+                                dueHasTime = false;
+                                reopeningFollowUp = true;
+                              }),
+                              child: const Text('Remove time'),
+                            ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              due = null;
+                              dueHasTime = false;
+                              reopeningFollowUp = true;
+                            }),
+                            child: const Text('Remove follow-up'),
+                          ),
+                        ],
                       ),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        due = null;
-                        dueHasTime = false;
-                        reopeningFollowUp = true;
-                      }),
-                      child: const Text('Remove follow-up'),
+                    if (due != null &&
+                        DateUtils.dateOnly(due!)
+                            .isBefore(DateUtils.dateOnly(timestamp)))
+                      const _Hint(
+                        key: Key('follow-up-before-hint'),
+                        'The follow-up is before the interaction date.',
+                      ),
+                    if (due != null && !dueHasTime)
+                      Text(
+                        'Without a time, it is due by the end of that day.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (widget.existing?.followUp?.status ==
+                            FollowUpStatus.completed &&
+                        !reopeningFollowUp)
+                      const Text(
+                        'This follow-up is completed. Choose a date to reopen it.',
+                      ),
+                    if (error != null) ErrorText(error!),
+                    FilledButton(
+                      onPressed: saving ? null : save,
+                      child: const Text('Save interaction'),
                     ),
+                    if (widget.existing != null) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: saving ? null : _delete,
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete interaction'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-              if (due != null &&
-                  DateUtils.dateOnly(due!)
-                      .isBefore(DateUtils.dateOnly(timestamp)))
-                const _Hint(
-                  key: Key('follow-up-before-hint'),
-                  'The follow-up is before the interaction date.',
-                ),
-              if (due != null && !dueHasTime)
-                Text(
-                  'Without a time, it is due by the end of that day.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              if (widget.existing?.followUp?.status ==
-                      FollowUpStatus.completed &&
-                  !reopeningFollowUp)
-                const Text(
-                  'This follow-up is completed. Choose a date to reopen it.',
-                ),
-              if (error != null) ErrorText(error!),
-              FilledButton(
-                onPressed: saving ? null : save,
-                child: const Text('Save interaction'),
               ),
-              if (widget.existing != null) ...[
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: saving ? null : _delete,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete interaction'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
+            // Above an on-screen keyboard, which hides the form's own Save
+            // (#67). Not with a hardware keyboard: nothing is hidden then.
+            if (widget.keyboardUp)
+              _KeyboardBar(
+                saving: saving,
+                onSave: save,
+                onFollowUp: _pickFollowUpDate,
+                onDone: () => FocusScope.of(context).unfocus(),
+              ),
+          ],
         ),
       ),
     );
@@ -765,4 +823,50 @@ class _Hint extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Save, Follow-up and Done just above the on-screen keyboard (#67). Each
+/// runs the editor's own handler: Save validates and saves once.
+class _KeyboardBar extends StatelessWidget {
+  const _KeyboardBar({
+    required this.saving,
+    required this.onSave,
+    required this.onFollowUp,
+    required this.onDone,
+  });
+  final bool saving;
+  final VoidCallback onSave;
+  final VoidCallback onFollowUp;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    key: const Key('editor-keyboard-bar'),
+    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          TextButton.icon(
+            onPressed: onDone,
+            icon: const Icon(Icons.keyboard_hide_outlined),
+            label: const Text('Done'),
+          ),
+          TextButton.icon(
+            onPressed: onFollowUp,
+            icon: const Icon(Icons.event_outlined),
+            label: const Text('Follow-up'),
+          ),
+          FilledButton.icon(
+            onPressed: saving ? null : onSave,
+            icon: const Icon(Icons.check),
+            label: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

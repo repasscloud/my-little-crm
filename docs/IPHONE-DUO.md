@@ -72,3 +72,15 @@ verified (#56, #64, #65, #66).
 - `DuoDevice.fold` is not yet passed to `splitPanes`, so on the open Duo the
   pane divider is not placed on the fold.
 - No real device was tested.
+
+## Editor: keyboard bar and folds (#67)
+
+- **Signals the editor uses:**
+  - `DuoDevice.regionsOf(context).fold`, from iphone_duo 0.6.0 on iOS 27.1+;
+  - otherwise the first non-cutout `MediaQuery.displayFeatures` entry (Android foldables).
+  - It never reads the hinge angle.
+- **Fold across the window** (the Duo upright or as a tabletop, a flip phone half open): the editor dialog gets the part above the fold, and the keyboard rises below it. A keyboard taller than that lower part pushes the form up. The larger of the two is used, never their sum.
+- **Fold down the window** (on its side, or as a book): the end half.
+- **No signal:** unchanged.
+- **Keyboard bar:** Save, Follow-up and Done appear whenever an on-screen keyboard is up, on every phone and in the dialog, because the form's own Save is then usually under the keyboard. A hardware keyboard reports no inset, so it gets no bar. Save is the editor's own `save()`: it validates, focuses the first field to fix, and runs once.
+- **Verified on the iPhone Duo simulator:** closed only. The open and tabletop postures are covered by widget tests with the package's `DuoSimulator` presets; they still need checking on a device.
