@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'communication_method_icon.dart';
+import 'timeline_meta.dart';
 import '../../core/log.dart';
 
 /// The home list: newest interactions first, loaded a page at a time from
@@ -14,11 +16,15 @@ class RecentInteractionsList extends StatefulWidget {
     super.key,
     required this.service,
     required this.onOpen,
+    this.onCreate,
     this.selectedId,
     this.pageSize = 50,
   });
   final CrmService service;
   final ValueChanged<InteractionEntry> onOpen;
+
+  /// Opens the editor for a first record, from the empty state.
+  final VoidCallback? onCreate;
   final InteractionId? selectedId;
   final int pageSize;
   @override
@@ -31,6 +37,9 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
   bool _hasMore = true;
   bool _loaded = false;
   String? _error;
+
+  /// A later page failed: no automatic retry until the user asks (#83).
+  bool _pageFailed = false;
   int _generation = 0;
 
   @override
@@ -64,6 +73,7 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
         _loaded = true;
         _loading = false;
         _error = null;
+        _pageFailed = false;
       });
     } catch (error, stackTrace) {
       logError('recent_interactions_list: _reload failed', error, stackTrace);
@@ -77,7 +87,7 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
   }
 
   Future<void> _loadMore() async {
-    if (_loading || !_hasMore || _entries.isEmpty) return;
+    if (_loading || !_hasMore || _entries.isEmpty || _pageFailed) return;
     final generation = ++_generation;
     setState(() => _loading = true);
     try {
@@ -94,96 +104,140 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
     } catch (error, stackTrace) {
       logError('recent_interactions_list: _loadMore failed', error, stackTrace);
       if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _pageFailed = true;
+        });
       }
     }
   }
 
+  void _retryMore() {
+    setState(() => _pageFailed = false);
+    _loadMore();
+  }
+
   @override
-  Widget build(BuildContext context) {
-    if (_error != null && _entries.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!),
-            TextButton(onPressed: _reload, child: const Text('Retry')),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) => StateSwitcher(
+    child: KeyedSubtree(key: ValueKey(_state), child: _body()),
+  );
+
+  String get _state => _error != null && _entries.isEmpty
+      ? 'error'
+      : !_loaded
+      ? 'loading'
+      : _entries.isEmpty
+      ? 'empty'
+      : 'list';
+
+  Widget _body() {
+    switch (_state) {
+      case 'error':
+        return ErrorView(message: _error!, onRetry: _reload);
+      case 'loading':
+        return const LoadingView(label: 'Loading interactions');
+      case 'empty':
+        return EmptyView(
+          icon: Icons.forum_outlined,
+          title: 'No interactions yet',
+          message:
+              'Record a call, email or visit, with any promise or follow-up '
+              'that came out of it.',
+          action: widget.onCreate == null
+              ? null
+              : FilledButton.icon(
+                  onPressed: widget.onCreate,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Record your first interaction'),
+                ),
+        );
     }
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
-    if (_entries.isEmpty) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.forum_outlined, size: 52),
-            SizedBox(height: 12),
-            Text('Interactions'),
-            SizedBox(height: 6),
-            Text('No interactions yet'),
-            Text('Record a conversation, promise, or follow-up.'),
-          ],
-        ),
-      );
-    }
-    final format = AppDateFormat.of(context);
+    final theme = Theme.of(context);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.extentAfter < 600) _loadMore();
         return false;
       },
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.l,
+          AppSpace.l,
+          AppSpace.l,
+          96,
+        ),
         itemCount: _entries.length + (_hasMore ? 1 : 0),
-        separatorBuilder: (context, index) => const SizedBox(height: 10),
+        separatorBuilder: (context, index) =>
+            const SizedBox(height: AppSpace.s),
         itemBuilder: (_, index) {
           if (index == _entries.length) {
-            // Also covers a first page too short to scroll.
-            WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
-            return const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final entry = _entries[index];
-          return RevealSelected(
-            selected: entry.interaction.id == widget.selectedId,
-            child: Card(
-              child: ListTile(
-                selected: entry.interaction.id == widget.selectedId,
-                leading: CircleAvatar(
-                  child: Icon(
-                    entry.interaction.method.icon,
-                    semanticLabel: entry.interaction.method.label,
-                  ),
-                ),
-                onTap: () => widget.onOpen(entry),
-                // The locale date can be long ("Thu, Nov 12 10:30 AM"), so it
-                // shares the title row instead of squeezing the text column,
-                // and moves under the name when a narrow pane or large text
-                // leaves no room beside it (#66).
-                title: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
+            if (_pageFailed) {
+              return Padding(
+                padding: const EdgeInsets.all(AppSpace.s),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
+                  spacing: AppSpace.s,
                   children: [
-                    Text(
-                      entry.party.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      format.dateTime(entry.interaction.timestamp),
-                      style: Theme.of(context).textTheme.bodySmall,
+                    const ErrorText("Couldn't load more"),
+                    TextButton(
+                      onPressed: _retryMore,
+                      child: const Text('Retry'),
                     ),
                   ],
                 ),
-                subtitle: Text(
-                  entry.interaction.summary,
+              );
+            }
+            // Also covers a first page too short to scroll.
+            WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
+            return const Padding(
+              padding: EdgeInsets.all(AppSpace.l),
+              child: LoadingView(label: 'Loading more interactions'),
+            );
+          }
+          final entry = _entries[index];
+          final selected = entry.interaction.id == widget.selectedId;
+          return RevealSelected(
+            selected: selected,
+            child: Card(
+              color: selected ? theme.colorScheme.secondaryContainer : null,
+              child: ListTile(
+                selected: selected,
+                leading: ExcludeSemantics(
+                  child: CircleAvatar(
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    foregroundColor: theme.colorScheme.onPrimaryContainer,
+                    child: Icon(entry.interaction.method.icon, size: 20),
+                  ),
+                ),
+                onTap: () => widget.onOpen(entry),
+                // Party first, then what was said, then when and how (#70).
+                title: Text(
+                  entry.party.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: selected
+                        ? theme.colorScheme.onSecondaryContainer
+                        : null,
+                  ),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      entry.interaction.summary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: selected
+                            ? theme.colorScheme.onSecondaryContainer
+                            : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s),
+                    TimelineMeta(interaction: entry.interaction),
+                  ],
                 ),
               ),
             ),

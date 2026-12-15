@@ -3,6 +3,7 @@ import 'package:iphone_duo/iphone_duo.dart';
 
 import 'core/clock.dart';
 import 'core/date_format.dart';
+import 'core/theme/app_theme.dart';
 import 'demo/demo_banner.dart';
 import 'domain/crm_service.dart';
 import 'features/shell/app_shell.dart';
@@ -42,10 +43,9 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
   Widget build(BuildContext context) => MaterialApp(
     navigatorKey: widget.navigatorKey,
     title: 'My Little CRM',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff315dce)),
-      useMaterial3: true,
-    ),
+    theme: AppTheme.light,
+    darkTheme: AppTheme.dark,
+    themeMode: ThemeMode.system,
     // DuoScope reads the window's insets (and, on the iPhone Duo, where iOS
     // puts the status bar) once above everything else (#65). The app sets
     // no orientation lock of its own, and DuoScope must not add one.

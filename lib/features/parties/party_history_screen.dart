@@ -1,14 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/export_progress.dart';
 import '../export/history_export_service.dart';
 import '../interactions/interaction_editor.dart';
+import '../interactions/timeline_meta.dart';
 import '../../core/log.dart';
 
 enum _PartyAction { rename, merge, delete }
@@ -334,7 +339,6 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final format = AppDateFormat.of(context);
     return Scaffold(
       // In the iPhone Duo's status bar column (#65) Back and the party's
       // actions stand under the clock, as iOS draws them.
@@ -420,61 +424,96 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         bottom: false,
         child: FutureBuilder<List<Interaction>>(
           future: _history,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Could not load history. Please try again.'),
-                    TextButton(onPressed: _refresh, child: const Text('Retry')),
-                  ],
-                ),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.data!.isEmpty) {
-              return const Center(
-                child: Text('No interactions with this party'),
-              );
-            }
-            return _HistoryList(
-              items: snapshot.data!,
-              highlight: widget.highlight,
-              // Lazy rows (D1 #87); the highlighted one is built first and
-              // stays in view when the width changes (C2 #66).
-              itemBuilder: (context, item) => RevealSelected(
-                selected: item.id == widget.highlight,
-                child: ListTile(
-                  selected: item.id == widget.highlight,
-                  onTap: () => editInteraction(
-                    context,
-                    service,
-                    existing: item,
-                    partyName: party.name,
-                  ),
-                  title: Text(item.summary),
-                  subtitle: Text(
-                    [
-                      '${format.dateTime(item.timestamp)} · ${item.method.label}',
-                      if (item.contactName != null) item.contactName!,
-                      ...item.referenceNumbers,
-                      if (item.commitment != null) item.commitment!,
-                      if (item.followUp != null)
-                        'Follow-up '
-                            '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                            ': ${item.followUp!.status.label}',
-                    ].join('\n'),
-                  ),
-                  trailing: item.followUp?.status == FollowUpStatus.completed
-                      ? const Icon(Icons.check_circle)
-                      : const Icon(Icons.edit_outlined),
-                ),
+          builder: (context, snapshot) => StateSwitcher(
+            child: Builder(
+              key: ValueKey(
+                snapshot.hasError
+                    ? 'error'
+                    : !snapshot.hasData
+                    ? 'loading'
+                    : snapshot.data!.isEmpty
+                    ? 'empty'
+                    : 'list',
               ),
-            );
-          },
+              builder: (context) => _historyView(context, snapshot),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _historyView(
+    BuildContext context,
+    AsyncSnapshot<List<Interaction>> snapshot,
+  ) {
+    if (snapshot.hasError) {
+      return ErrorView(
+        message: 'Could not load history. Please try again.',
+        onRetry: _refresh,
+      );
+    }
+    if (!snapshot.hasData) {
+      return const LoadingView(label: 'Loading history');
+    }
+    if (snapshot.data!.isEmpty) {
+      return const EmptyView(
+        icon: Icons.history,
+        title: 'No interactions with this party',
+        message:
+            'Interactions recorded with this party, or moved to it, '
+            'appear here.',
+      );
+    }
+    return _HistoryList(
+      items: snapshot.data!,
+      highlight: widget.highlight,
+      // Lazy rows (D1 #87); the highlighted one is built first and
+      // stays in view when the width changes (C2 #66).
+      itemBuilder: (context, item) => RevealSelected(
+        selected: item.id == widget.highlight,
+        child: ListTile(
+          selected: item.id == widget.highlight,
+          onTap: () => editInteraction(
+            context,
+            service,
+            existing: item,
+            partyName: party.name,
+          ),
+          // What was said first, then when and how, then the
+          // details and the follow-up (#70).
+          title: Text(
+            item.summary,
+            style: Theme.of(context).textTheme.bodyLarge
+                ?.copyWith(fontWeight: FontWeight.w500),
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: AppSpace.xs),
+              TimelineMeta(interaction: item),
+              if (item.contactName != null ||
+                  item.referenceNumbers.isNotEmpty ||
+                  item.commitment != null) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  [
+                    if (item.contactName != null) item.contactName!,
+                    ...item.referenceNumbers,
+                    if (item.commitment != null) item.commitment!,
+                  ].join('\n'),
+                ),
+              ],
+              if (item.followUp != null) ...[
+                const SizedBox(height: AppSpace.xs),
+                FollowUpLine(
+                  followUp: item.followUp!,
+                  now: service.clock.now(),
+                ),
+              ],
+            ],
+          ),
+          trailing: const Icon(Icons.edit_outlined, semanticLabel: 'Edit'),
         ),
       ),
     );
@@ -683,10 +722,13 @@ class _MergeTargetDialogState extends State<_MergeTargetDialog> {
         .where((p) => p.name.toLowerCase().contains(_filter.toLowerCase()))
         .toList();
     return AlertDialog(
+      // Scrolls as a whole when a small window or large text leaves no room.
+      scrollable: true,
       title: Text('Merge "${widget.source.name}" into…'),
+      // Sized from the window, so it fits a small or zoomed screen (#84).
       content: SizedBox(
-        width: 400,
-        height: 360,
+        width: double.maxFinite, // as wide as the dialog allows
+        height: math.min(360, MediaQuery.sizeOf(context).height * 0.5),
         child: Column(
           children: [
             TextField(

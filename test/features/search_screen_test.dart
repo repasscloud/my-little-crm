@@ -29,6 +29,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Could not search. Please try again.'), findsOneWidget);
+    // In the error colour, and announced to screen readers (#84).
+    final error = tester.widget<Text>(
+      find.text('Could not search. Please try again.'),
+    );
+    final context = tester.element(find.byType(TextField));
+    expect(error.style?.color, Theme.of(context).colorScheme.error);
+    expect(
+      tester.getSemantics(find.text('Could not search. Please try again.')),
+      isSemantics(
+        isLiveRegion: true,
+        label:
+            'Could not search. Please '
+            'try again.',
+      ),
+    );
     interactions.fail = false;
     await tester.enterText(find.byType(TextField), 'received');
     await tester.pumpAndSettle();

@@ -128,7 +128,8 @@ void main() {
 
     search.pending.single.complete([]);
     await tester.pump();
-    expect(find.text('No matches for "ref".'), findsOneWidget);
+    expect(find.text('No matches'), findsOneWidget);
+    expect(find.textContaining('Nothing matches "ref".'), findsOneWidget);
   });
 
   testWidgets('a stale response never replaces a newer one', (tester) async {

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/date_format.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../interactions/interaction_editor.dart';
+import '../interactions/timeline_meta.dart';
 import '../../core/log.dart';
 
 enum _Status { initial, loading, results, noMatches, cleared, error }
@@ -201,26 +203,35 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _body(BuildContext context) {
     switch (_status) {
       case _Status.initial:
-        return const _Message(
-          icon: Icons.search,
-          text: 'Search by party, contact, summary or reference number.',
+        return const EmptyView(
+          icon: Icons.manage_search,
+          title: 'Search your records',
+          message: 'Search by party, contact, summary or reference number.',
         );
       case _Status.cleared:
-        return const _Message(
-          icon: Icons.search,
-          text: 'Search cleared. Type to search again.',
+        return Semantics(
+          liveRegion: true,
+          child: const EmptyView(
+            icon: Icons.manage_search,
+            title: 'Search your records',
+            message: 'Search cleared. Type to search again.',
+          ),
         );
       case _Status.noMatches:
-        return _Message(
-          icon: Icons.search_off,
-          text: 'No matches for "${_query.trim()}".',
-          detail: 'Try fewer or different words.',
+        return Semantics(
+          liveRegion: true,
+          child: EmptyView(
+            icon: Icons.search_off,
+            title: 'No matches',
+            message:
+                'Nothing matches "${_query.trim()}". Check the spelling or '
+                'try fewer words.',
+          ),
         );
       case _Status.error:
-        return _Message(
-          icon: Icons.error_outline,
-          text: 'Could not search. Please try again.',
-          action: TextButton(onPressed: _retry, child: const Text('Retry')),
+        return ErrorView(
+          message: 'Could not search. Please try again.',
+          onRetry: _retry,
         );
       case _Status.loading when _entries.isEmpty:
         return const _Message(progress: true, text: 'Searching…');
@@ -231,13 +242,15 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _results(BuildContext context) {
-    final format = AppDateFormat.of(context);
+    final theme = Theme.of(context);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.extentAfter < 600) _loadMore();
         return false;
       },
       child: ListView.builder(
+        // Room under the last row for the floating Add button.
+        padding: const EdgeInsets.only(bottom: 96),
         itemCount: _entries.length + (_hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == _entries.length) return _moreRow();
@@ -245,14 +258,18 @@ class _SearchScreenState extends State<SearchScreen> {
           final item = entry.interaction;
           return ListTile(
             key: ValueKey(item.id),
-            title: Text(entry.party.name),
+            // Party, then what was said, then when and how (#70).
+            title: Text(entry.party.name, style: theme.textTheme.titleMedium),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.summary),
+                const SizedBox(height: AppSpace.xs),
                 Text(
-                  '${format.dateTime(item.timestamp)} · ${item.method.label}',
+                  item.summary,
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
+                const SizedBox(height: AppSpace.xs),
+                TimelineMeta(interaction: item),
               ],
             ),
             onTap: () => editInteraction(
@@ -291,16 +308,8 @@ class _SearchScreenState extends State<SearchScreen> {
 
 /// A centred status line, announced to screen readers when it changes.
 class _Message extends StatelessWidget {
-  const _Message({
-    required this.text,
-    this.icon,
-    this.detail,
-    this.action,
-    this.progress = false,
-  });
+  const _Message({required this.text, this.action, this.progress = false});
   final String text;
-  final IconData? icon;
-  final String? detail;
   final Widget? action;
   final bool progress;
 
@@ -311,16 +320,14 @@ class _Message extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (progress)
-            const CircularProgressIndicator()
-          else if (icon != null)
-            Icon(icon, size: 40),
-          const SizedBox(height: 12),
+          if (progress) ...[
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+          ],
           Semantics(
             liveRegion: true,
             child: Text(text, textAlign: TextAlign.center),
           ),
-          if (detail != null) Text(detail!, textAlign: TextAlign.center),
           ?action,
         ],
       ),

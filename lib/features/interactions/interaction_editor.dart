@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/models.dart';
 import '../../domain/crm_service.dart';
 import 'communication_method_icon.dart';
@@ -410,10 +411,14 @@ class _InteractionEditorState extends State<InteractionEditor> {
                   alignment: Alignment.topLeft,
                   child: Material(
                     elevation: 4,
-                    child: SizedBox(
-                      width: 300,
-                      height: 160,
+                    // As wide as the field and only as tall as its rows
+                    // (at most a third of the window), not a fixed box (#84).
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height / 3,
+                      ),
                       child: ListView(
+                        shrinkWrap: true,
                         padding: EdgeInsets.zero,
                         children: [
                           for (final option in options)
@@ -440,6 +445,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
               ),
               DropdownButtonFormField<CommunicationMethod>(
                 initialValue: method,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Method'),
                 items: [
                   for (final value in CommunicationMethod.values)
@@ -450,7 +456,12 @@ class _InteractionEditorState extends State<InteractionEditor> {
                         children: [
                           Icon(value.icon, size: 20),
                           const SizedBox(width: 12),
-                          Text(value.label),
+                          Flexible(
+                            child: Text(
+                              value.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -571,7 +582,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                 const Text(
                   'This follow-up is completed. Choose a date to reopen it.',
                 ),
-              if (error != null) Text(error!),
+              if (error != null) ErrorText(error!),
               FilledButton(
                 onPressed: saving ? null : save,
                 child: const Text('Save interaction'),

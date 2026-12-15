@@ -12,3 +12,5 @@ extension CommunicationMethodIcon on CommunicationMethod {
     CommunicationMethod.other => Icons.more_horiz,
   };
 }
+
+// The method's label (`label`) is in domain/models.dart (E2 #85).

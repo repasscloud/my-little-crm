@@ -82,11 +82,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining(' · SMS'), findsOneWidget);
-    expect(find.textContaining(' · Chat'), findsOneWidget);
-    expect(find.textContaining(': Completed'), findsOneWidget);
-    expect(find.textContaining(': Open'), findsOneWidget);
-    expect(find.textContaining(' · sms'), findsNothing);
+    // C4's timeline rows name the method beside its icon and the follow-up
+    // in words (#70).
+    expect(find.text('SMS'), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.textContaining('Follow-up completed'), findsOneWidget);
+    expect(find.textContaining(RegExp('Follow-up (due|overdue)')), findsOne);
+    expect(find.text('sms'), findsNothing);
     expect(find.textContaining(': completed'), findsNothing);
     expect(find.textContaining(': open'), findsNothing);
   });
@@ -98,9 +100,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'renewal');
     await tester.pumpAndSettle();
-    expect(find.textContaining(' · SMS'), findsOneWidget);
-    expect(find.textContaining(' · Chat'), findsOneWidget);
-    expect(find.textContaining(' · sms'), findsNothing);
+    expect(find.text('SMS'), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text('sms'), findsNothing);
   });
 
   testWidgets('the recent list names each method icon for screen readers', (

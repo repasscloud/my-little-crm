@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../../core/log.dart';
@@ -113,67 +114,71 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _ticker,
-    builder: (context, _) {
-      final ticker = _ticker;
-      final snapshot = ticker.snapshot;
-      if (ticker.error != null) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Could not load follow-ups. Please try again.'),
-              TextButton(onPressed: ticker.reload, child: const Text('Retry')),
-            ],
-          ),
-        );
-      }
-      if (snapshot == null) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      final data = snapshot.data;
-      if (data.items.isEmpty && data.completed.isEmpty) {
-        return const Center(child: Text('No outstanding follow-ups'));
-      }
-      // The hint only shows when there are open follow-ups to remind about.
-      String partyName(Interaction item) =>
-          data.partyNames[item.partyId] ?? 'Unknown party';
-      return ListView(
-        children: [
-          const ReminderPermissionHint(),
-          if (data.items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No outstanding follow-ups')),
-            ),
-          for (final MapEntry(key: urgency, value: items)
-              in snapshot.groups.entries)
-            if (items.isNotEmpty) ...[
-              _SectionHeader(urgency: urgency, count: items.length),
-              for (final item in items)
-                _FollowUpTile(
-                  item: item,
-                  partyName: partyName(item),
-                  urgency: urgency,
-                  onComplete: _complete,
-                  onOpen: () => _open(item, partyName(item)),
-                ),
-            ],
-          if (data.completed.isNotEmpty)
-            _RecentlyCompleted(
-              items: data.completed,
-              partyName: partyName,
-              onOpen: (item) => _open(item, partyName(item)),
-              onReopen: (item) => _reopen(
-                ScaffoldMessenger.of(context),
-                widget.service,
-                item.id,
-                item.followUp!,
-              ),
-            ),
-        ],
-      );
-    },
+    builder: (context, _) => StateSwitcher(child: _content(context)),
   );
+
+  Widget _content(BuildContext context) {
+    final ticker = _ticker;
+    final snapshot = ticker.snapshot;
+    if (ticker.error != null) {
+      return ErrorView(
+        message: 'Could not load follow-ups. Please try again.',
+        onRetry: ticker.reload,
+      );
+    }
+    if (snapshot == null) {
+      return const LoadingView(label: 'Loading follow-ups');
+    }
+    final data = snapshot.data;
+    const allCaughtUp = EmptyView(
+      icon: Icons.task_alt,
+      title: 'No outstanding follow-ups',
+      message:
+          "You're all caught up. Follow-ups you add to an interaction "
+          'appear here, grouped by when they are due.',
+    );
+    if (data.items.isEmpty && data.completed.isEmpty) return allCaughtUp;
+    String partyName(Interaction item) =>
+        data.partyNames[item.partyId] ?? 'Unknown party';
+    return ListView(
+      // Room under the last row for the floating Add button.
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        // The hint only shows when there are open follow-ups to remind about.
+        const ReminderPermissionHint(),
+        if (data.items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('No outstanding follow-ups')),
+          ),
+        for (final MapEntry(key: urgency, value: items)
+            in snapshot.groups.entries)
+          if (items.isNotEmpty) ...[
+            _SectionHeader(urgency: urgency, count: items.length),
+            for (final item in items)
+              _FollowUpTile(
+                item: item,
+                partyName: partyName(item),
+                urgency: urgency,
+                onComplete: _complete,
+                onOpen: () => _open(item, partyName(item)),
+              ),
+          ],
+        if (data.completed.isNotEmpty)
+          _RecentlyCompleted(
+            items: data.completed,
+            partyName: partyName,
+            onOpen: (item) => _open(item, partyName(item)),
+            onReopen: (item) => _reopen(
+              ScaffoldMessenger.of(context),
+              widget.service,
+              item.id,
+              item.followUp!,
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 extension FollowUpUrgencyLabel on FollowUpUrgency {
@@ -207,9 +212,11 @@ class _SectionHeader extends StatelessWidget {
           children: [
             Icon(urgency.icon, size: 20, color: color),
             const SizedBox(width: 8),
-            Text(
-              '${urgency.label} ($count)',
-              style: theme.textTheme.titleSmall?.copyWith(color: color),
+            Flexible(
+              child: Text(
+                '${urgency.label} ($count)',
+                style: theme.textTheme.titleSmall?.copyWith(color: color),
+              ),
             ),
           ],
         ),
@@ -250,20 +257,21 @@ class _FollowUpTile extends StatelessWidget {
               semanticLabel: 'Overdue',
             )
           : null,
-      title: Text(partyName),
+      title: Text(partyName, style: theme.textTheme.titleMedium),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(item.summary),
+          Text(
+            item.summary,
+            style: TextStyle(color: theme.colorScheme.onSurface),
+          ),
           Text(
             // The word "Overdue" carries the state, not just the colour.
             overdue ? 'Overdue · was due $due' : 'Due $due',
-            style: overdue
-                ? TextStyle(
-                    color: theme.colorScheme.error,
-                    fontWeight: FontWeight.w600,
-                  )
-                : null,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: overdue ? theme.colorScheme.error : null,
+              fontWeight: overdue ? FontWeight.w600 : null,
+            ),
           ),
         ],
       ),

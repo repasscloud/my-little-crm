@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'party_history_screen.dart';
@@ -165,92 +167,116 @@ class _PartyListScreenState extends State<PartyListScreen> {
   Widget _list(BuildContext context) => FutureBuilder<List<PartySummary>>(
     future: _parties,
     builder: (context, snapshot) {
+      final Widget body;
       if (snapshot.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Could not load parties. Please try again.'),
-              TextButton(onPressed: _refresh, child: const Text('Retry')),
-            ],
-          ),
+        body = ErrorView(
+          key: const ValueKey('error'),
+          message: 'Could not load parties. Please try again.',
+          onRetry: _refresh,
+        );
+      } else if (!snapshot.hasData) {
+        body = const LoadingView(
+          key: ValueKey('loading'),
+          label: 'Loading parties',
+        );
+      } else if (snapshot.data!.isEmpty) {
+        body = _applied.isEmpty
+            ? const EmptyView(
+                key: ValueKey('empty'),
+                icon: Icons.people_outline,
+                title: 'No parties yet',
+                message:
+                    'A party is a company or person you deal with. It appears '
+                    'here when you record an interaction with it.',
+              )
+            : EmptyView(
+                key: const ValueKey('no-match'),
+                icon: Icons.search_off,
+                title: 'No parties match "$_applied".',
+              );
+      } else {
+        body = KeyedSubtree(
+          key: const ValueKey('list'),
+          child: _rows(context, snapshot.data!),
         );
       }
-      if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      final parties = snapshot.data!;
-      if (parties.isEmpty) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              _applied.isEmpty
-                  ? 'No parties yet'
-                  : 'No parties match "$_applied".',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        );
-      }
-      final format = AppDateFormat.of(context);
-      final chevron = widget.showChevron ?? widget.onSelect == null;
-      // Built lazily with stable keys (#87).
-      return ListView.builder(
-        itemCount: parties.length,
-        findChildIndexCallback: (key) {
-          final index = parties.indexWhere(
-            (p) => p.party.id == (key as ValueKey<PartyId>).value,
-          );
-          return index < 0 ? null : index;
-        },
-        itemBuilder: (context, index) {
-          final summary = parties[index];
-          final party = summary.party;
-          final count = summary.interactionCount;
-          final counted = count == 1 ? '1 interaction' : '$count interactions';
-          final last = summary.lastContact == null
-              ? null
-              : 'Last contact ${format.date(summary.lastContact!)}';
-          // Keeps the selected row in view across resizes (C2 #66).
-          return RevealSelected(
-            key: ValueKey(party.id),
-            selected: party.id == widget.selectedId,
-            child: ListTile(
-              selected: party.id == widget.selectedId,
-              // One spoken label: name, count and last contact.
-              title: Text(
-                party.name,
-                semanticsLabel: [
-                  party.name,
-                  if (count == 0) 'No interactions' else counted,
-                  ?last?.toLowerCase(),
-                ].join(', '),
-              ),
-              subtitle: ExcludeSemantics(
-                child: Text(
-                  count == 0 ? 'No interactions' : '$counted · $last',
-                ),
-              ),
-              trailing: count == 0 || chevron
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (count == 0)
-                          IconButton(
-                            tooltip: 'Delete ${party.name}',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _delete(party),
-                          ),
-                        if (chevron) const Icon(Icons.chevron_right),
-                      ],
-                    )
-                  : null,
-              onTap: () => _open(party),
-            ),
-          );
-        },
-      );
+      return StateSwitcher(child: body);
     },
   );
+
+  Widget _rows(BuildContext context, List<PartySummary> parties) {
+    final format = AppDateFormat.of(context);
+    final chevron = widget.showChevron ?? widget.onSelect == null;
+    // Built lazily with stable keys (#87).
+    return ListView.builder(
+      // Room under the last row for the floating Add button.
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.s,
+        AppSpace.s,
+        AppSpace.s,
+        96,
+      ),
+      itemCount: parties.length,
+      findChildIndexCallback: (key) {
+        final index = parties.indexWhere(
+          (p) => p.party.id == (key as ValueKey<PartyId>).value,
+        );
+        return index < 0 ? null : index;
+      },
+      itemBuilder: (context, index) {
+        final summary = parties[index];
+        final party = summary.party;
+        final count = summary.interactionCount;
+        final counted = count == 1 ? '1 interaction' : '$count interactions';
+        final last = summary.lastContact == null
+            ? null
+            : 'Last contact ${format.date(summary.lastContact!)}';
+        // Keeps the selected row in view across resizes (C2 #66).
+        return RevealSelected(
+          key: ValueKey(party.id),
+          selected: party.id == widget.selectedId,
+          child: ListTile(
+            selected: party.id == widget.selectedId,
+            leading: ExcludeSemantics(
+              child: CircleAvatar(
+                child: Text(
+                  party.name.isEmpty
+                      ? '?'
+                      : party.name.characters.first.toUpperCase(),
+                ),
+              ),
+            ),
+            // One spoken label: name, count and last contact.
+            title: Text(
+              party.name,
+              style: Theme.of(context).textTheme.titleMedium,
+              semanticsLabel: [
+                party.name,
+                if (count == 0) 'No interactions' else counted,
+                ?last?.toLowerCase(),
+              ].join(', '),
+            ),
+            subtitle: ExcludeSemantics(
+              child: Text(count == 0 ? 'No interactions' : '$counted · $last'),
+            ),
+            trailing: count == 0 || chevron
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (count == 0)
+                        IconButton(
+                          tooltip: 'Delete ${party.name}',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _delete(party),
+                        ),
+                      if (chevron) const Icon(Icons.chevron_right),
+                    ],
+                  )
+                : null,
+            onTap: () => _open(party),
+          ),
+        );
+      },
+    );
+  }
 }
