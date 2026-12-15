@@ -152,8 +152,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Premium disputed: BS-841902.'), findsOneWidget);
       await tester.tap(find.byTooltip('Complete follow-up'));
-      await tester.pumpAndSettle();
-      expect(find.text('Premium disputed: BS-841902.'), findsNothing);
+      // The list keeps showing its previous rows while it reloads, with no
+      // animation for pumpAndSettle to wait on, so wait for the reload itself
+      // (it took longer than one frame on the Android emulator, #118).
+      await pumpUntil(
+        tester,
+        () => find.text('Premium disputed: BS-841902.').evaluate().isEmpty,
+        'the completed follow-up to leave the list',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await database.close();
       database = await AppDatabase.open(path: path);
@@ -272,7 +278,20 @@ void main() {
       ),
     );
     expect(moved.id, real.id);
-    expect((await service.searchInteractions('Elsewhere')).single.id, real.id);
+    final stored = await service.getInteraction(real.id);
+    expect(
+      (await service.parties.get(stored!.partyId))?.name,
+      'Elsewhere',
+      reason: 'the move was saved',
+    );
+    final found = await service.searchInteractions('Elsewhere');
+    expect(
+      found.map((i) => i.id),
+      [real.id],
+      reason:
+          'searching the new party name; "quote" finds '
+          '${(await service.searchInteractions('quote')).length}',
+    );
 
     await service.mergeParties(source: typo.partyId, target: moved.partyId);
     expect(

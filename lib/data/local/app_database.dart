@@ -766,6 +766,20 @@ class AppDatabase {
       ) ==
       1;
 
+  /// The full-text MATCH expression for [query]: each word as a quoted
+  /// prefix term, all of them required. Terms are separated by spaces, which
+  /// is an implicit AND in FTS5 and in both FTS4 query syntaxes. A bare `AND`
+  /// is an operator only in FTS4's enhanced syntax
+  /// (`SQLITE_ENABLE_FTS3_PARENTHESIS`). Android's SQLite lacks it (and FTS5),
+  /// so there `AND` was a literal word and multi-word searches found nothing
+  /// (#118). Empty when [query] has no words.
+  @visibleForTesting
+  static String matchExpression(String query, {required bool fts4}) =>
+      RegExp(r'[\p{L}\p{N}]+', unicode: true)
+          .allMatches(query)
+          .map((m) => fts4 ? '"${m.group(0)}*"' : '"${m.group(0)}"*')
+          .join(' ');
+
   /// Every match, best first (see [searchEntries]).
   Future<List<Interaction>> searchInteractions(String query) async => [
     for (final entry in await searchEntries(query, limit: null))
@@ -784,10 +798,7 @@ class AppDatabase {
     if (folded.isEmpty) return [];
     final like = '%${_escapeLike(folded)}%';
     final usesFts4 = await _usesFts4();
-    final tokens = RegExp(r'[\p{L}\p{N}]+', unicode: true)
-        .allMatches(query)
-        .map((m) => usesFts4 ? '"${m.group(0)}*"' : '"${m.group(0)}"*')
-        .join(' AND ');
+    final tokens = matchExpression(query, fts4: usesFts4);
     final rows = await _database.rawQuery(
       '''SELECT * FROM (
         SELECT i.*, p.name AS party_name, CASE
