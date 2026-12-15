@@ -22,6 +22,7 @@ Future<Database> openFileDatabase(
   required String fileName,
   required bool useFfi,
   required OpenDatabaseOptions options,
+  Future<void> Function(String from, String to)? writeBackup,
 }) => throw UnsupportedError(_noFiles);
 
 Future<Database> openMemoryDatabase() =>

@@ -14,3 +14,12 @@ class FixedClock implements Clock {
   @override
   DateTime now() => value;
 }
+
+/// A clock that only moves when told to (tests driving fake time).
+class ManualClock implements Clock {
+  ManualClock(this.value);
+  DateTime value;
+  @override
+  DateTime now() => value;
+  void advance(Duration duration) => value = value.add(duration);
+}

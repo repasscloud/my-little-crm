@@ -6,6 +6,7 @@ import '../../core/date_format.dart';
 import '../../domain/models.dart';
 import '../../domain/crm_service.dart';
 import 'communication_method_icon.dart';
+import '../../core/log.dart';
 
 /// Windows at least this wide use a dialog instead of a bottom sheet (#31).
 const editorDialogMinWidth = 600.0;
@@ -163,7 +164,8 @@ class _InteractionEditorState extends State<InteractionEditor> {
     try {
       final values = await widget.service.parties.list();
       if (mounted) setState(() => _parties = values);
-    } catch (_) {
+    } catch (caught, stackTrace) {
+      logError('interaction_editor: _loadParties failed', caught, stackTrace);
       // A failed suggestion lookup must not prevent manual entry or saving.
     }
   }
@@ -242,11 +244,15 @@ class _InteractionEditorState extends State<InteractionEditor> {
         );
       }
       if (mounted) Navigator.pop(context);
-    } catch (e) {
+    } catch (caught, stackTrace) {
+      logError('interaction_editor: save failed', caught, stackTrace);
       if (mounted) {
         setState(() {
           saving = false;
-          error = 'Could not save. Please try again.';
+          error =
+              caught is StateError && caught.message == interactionGoneMessage
+              ? interactionGoneMessage
+              : 'Could not save. Please try again.';
         });
       }
     }
@@ -288,7 +294,12 @@ class _InteractionEditorState extends State<InteractionEditor> {
             onPressed: () async {
               try {
                 await service.restoreInteraction(deleted);
-              } catch (_) {
+              } catch (error, stackTrace) {
+                logError(
+                  'interaction_editor: undoing a delete failed',
+                  error,
+                  stackTrace,
+                );
                 messenger.showSnackBar(
                   const SnackBar(
                     content: Text('Could not restore the interaction.'),
@@ -299,7 +310,8 @@ class _InteractionEditorState extends State<InteractionEditor> {
           ),
         ),
       );
-    } catch (_) {
+    } catch (caught, stackTrace) {
+      logError('interaction_editor: _delete failed', caught, stackTrace);
       if (mounted) {
         setState(() => error = 'Could not delete. Please try again.');
       }
