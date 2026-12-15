@@ -4,13 +4,16 @@ import 'package:iphone_duo/iphone_duo.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../export/backup_restore.dart';
 import '../export/ledger_transfer.dart';
+import '../follow_ups/follow_up_ticker.dart';
 import '../follow_ups/follow_ups_screen.dart';
 import '../interactions/interaction_editor.dart';
 import '../interactions/recent_interactions_list.dart';
 import '../parties/party_history_screen.dart';
 import '../parties/party_list_screen.dart';
 import '../search/search_screen.dart';
+import '../settings/settings.dart';
 import 'pane_layout.dart';
 import 'shell_state.dart';
 import 'window_size.dart';
@@ -43,6 +46,9 @@ class _AppShellState extends State<AppShell> {
   late final ShellState _state = ShellState(service);
   int _overdue = 0;
 
+  /// Drives the overdue badge and the follow-ups screen together (#68).
+  late final FollowUpTicker _followUps;
+
   // Each destination keeps its State (loaded rows, scroll position, focus,
   // results) when the layout around it changes.
   final _interactionsKey = GlobalKey(debugLabel: 'interactions');
@@ -69,7 +75,8 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     service.revision.addListener(_onRevision);
     _state.addListener(_onStateChanged);
-    _refreshOverdue();
+    _followUps = FollowUpTicker.forService(service)
+      ..addListener(_refreshOverdue);
   }
 
   @override
@@ -77,6 +84,7 @@ class _AppShellState extends State<AppShell> {
     service.revision.removeListener(_onRevision);
     _state.removeListener(_onStateChanged);
     _state.dispose();
+    _followUps.dispose();
     super.dispose();
   }
 
@@ -85,19 +93,15 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _onRevision() {
-    _refreshOverdue();
     _state.verifySelections(
       displayed: {if (_twoPane) _state.destination, ?_historyDestination},
     );
   }
 
-  Future<void> _refreshOverdue() async {
-    try {
-      final count = await service.overdueFollowUpCount();
-      if (mounted && count != _overdue) setState(() => _overdue = count);
-    } catch (_) {
-      // The badge is a hint; the follow-ups screen reports load failures.
-    }
+  // The badge is a hint; the follow-ups screen reports load failures.
+  void _refreshOverdue() {
+    final count = _followUps.overdueCount;
+    if (count != _overdue) setState(() => _overdue = count);
   }
 
   void _openInteraction(InteractionEntry entry) {
@@ -240,6 +244,7 @@ class _AppShellState extends State<AppShell> {
           child: FollowUpsScreen(
             key: const PageStorageKey('follow-ups'),
             service: service,
+            ticker: _followUps,
           ),
         );
       case ShellDestination.parties:
@@ -366,6 +371,8 @@ class _AppShellState extends State<AppShell> {
     // does (#65). Everywhere else the bars stay as they were.
     final column = compact && SideTabBar.show(context);
     final transfer = LedgerTransfer(service);
+    final backup = BackupRestore(service);
+    final settings = SettingsScope.maybeOf(context);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
     void add() => editInteraction(context, service);
@@ -400,6 +407,25 @@ class _AppShellState extends State<AppShell> {
                   systemImage: 'square.and.arrow.up',
                   onSelected: () => transfer.importExport(context),
                 ),
+                DuoMenuItem(
+                  title: 'Back up… (whole ledger, not encrypted)',
+                  icon: const Icon(Icons.backup_outlined),
+                  systemImage: 'externaldrive',
+                  onSelected: () => backup.backUp(context),
+                ),
+                DuoMenuItem(
+                  title: 'Restore from backup… (replaces this ledger)',
+                  icon: const Icon(Icons.settings_backup_restore),
+                  systemImage: 'arrow.counterclockwise',
+                  onSelected: () => backup.restore(context),
+                ),
+                if (settings != null)
+                  DuoMenuItem(
+                    title: 'Settings',
+                    icon: const Icon(Icons.settings_outlined),
+                    systemImage: 'gearshape',
+                    onSelected: () => showSettingsDialog(context, settings),
+                  ),
               ],
             )
           : AppBar(
@@ -410,10 +436,13 @@ class _AppShellState extends State<AppShell> {
                   onSelected: (value) => switch (value) {
                     'export' => transfer.exportEverything(context),
                     'export-pdf' => transfer.exportEverythingPdf(context),
+                    'backup' => backup.backUp(context),
+                    'restore' => backup.restore(context),
+                    'settings' => showSettingsDialog(context, settings!),
                     _ => transfer.importExport(context),
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
                       value: 'export',
                       child: ListTile(
                         leading: Icon(Icons.download_outlined),
@@ -421,7 +450,7 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Not encrypted'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'export-pdf',
                       child: ListTile(
                         leading: Icon(Icons.picture_as_pdf_outlined),
@@ -431,7 +460,7 @@ class _AppShellState extends State<AppShell> {
                         ),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'import',
                       child: ListTile(
                         leading: Icon(Icons.upload_outlined),
@@ -439,6 +468,30 @@ class _AppShellState extends State<AppShell> {
                         subtitle: Text('Into an empty ledger only'),
                       ),
                     ),
+                    const PopupMenuItem(
+                      value: 'backup',
+                      child: ListTile(
+                        leading: Icon(Icons.backup_outlined),
+                        title: Text('Back up…'),
+                        subtitle: Text('Whole ledger · not encrypted'),
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'restore',
+                      child: ListTile(
+                        leading: Icon(Icons.settings_backup_restore),
+                        title: Text('Restore from backup…'),
+                        subtitle: Text('Replaces this ledger'),
+                      ),
+                    ),
+                    if (settings != null)
+                      const PopupMenuItem(
+                        value: 'settings',
+                        child: ListTile(
+                          leading: Icon(Icons.settings_outlined),
+                          title: Text('Settings'),
+                        ),
+                      ),
                   ],
                 ),
               ],

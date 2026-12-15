@@ -5,21 +5,69 @@ enum CommunicationMethod { phone, email, sms, letter, chat, other }
 
 enum FollowUpStatus { open, completed }
 
+/// The one place a method's name is turned into text for people (#85): the
+/// editor, lists, search and both PDFs. JSON and the database keep [Enum.name].
+extension CommunicationMethodLabel on CommunicationMethod {
+  String get label => switch (this) {
+    CommunicationMethod.phone => 'Phone',
+    CommunicationMethod.email => 'Email',
+    CommunicationMethod.sms => 'SMS',
+    CommunicationMethod.letter => 'Letter',
+    CommunicationMethod.chat => 'Chat',
+    CommunicationMethod.other => 'Other',
+  };
+}
+
+/// A follow-up status as text for people (#85); storage keeps [Enum.name].
+extension FollowUpStatusLabel on FollowUpStatus {
+  String get label => switch (this) {
+    FollowUpStatus.open => 'Open',
+    FollowUpStatus.completed => 'Completed',
+  };
+}
+
 /// Where an open follow-up sits relative to "now" (#34).
 enum FollowUpUrgency { overdue, today, upcoming }
 
 class Party {
-  const Party({required this.id, required this.name});
+  const Party({required this.id, required this.name, this.createdAt});
   final PartyId id;
   final String name;
+
+  /// When the party was first recorded. Null only for a party read from a
+  /// version 1 export written before this field existed (#76); stores fill it
+  /// in on import.
+  final DateTime? createdAt;
+
+  Party copyWith({String? name, DateTime? createdAt}) => Party(
+    id: id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+  );
+}
+
+/// A party with its interaction count and latest interaction time, as the
+/// party list shows them (#88). [lastContact] is null for an empty party.
+class PartySummary {
+  const PartySummary({
+    required this.party,
+    required this.interactionCount,
+    this.lastContact,
+  });
+  final Party party;
+  final int interactionCount;
+  final DateTime? lastContact;
 }
 
 class FollowUp {
+  /// [completedAt] is kept only for a completed follow-up; an open one never
+  /// has it.
   const FollowUp({
     required this.dueAt,
     this.status = FollowUpStatus.open,
     this.hasTime = false,
-  });
+    DateTime? completedAt,
+  }) : completedAt = status == FollowUpStatus.completed ? completedAt : null;
 
   /// For a day-only follow-up ([hasTime] false) this is local midnight at the
   /// start of the due day; the item is treated as due at the end of that day.
@@ -27,11 +75,26 @@ class FollowUp {
   final FollowUpStatus status;
   final bool hasTime;
 
-  FollowUp complete() => FollowUp(
+  /// When it was marked completed (#101). Null while open, and for
+  /// follow-ups completed before schema 5 recorded it: no time is invented
+  /// for those.
+  final DateTime? completedAt;
+
+  FollowUp complete(DateTime at) => FollowUp(
     dueAt: dueAt,
     status: FollowUpStatus.completed,
     hasTime: hasTime,
+    completedAt: at,
   );
+
+  FollowUp reopen() =>
+      FollowUp(dueAt: dueAt, status: FollowUpStatus.open, hasTime: hasTime);
+
+  /// Same due instant, time flag and status.
+  bool sameAs(FollowUp other) =>
+      dueAt.isAtSameMomentAs(other.dueAt) &&
+      hasTime == other.hasTime &&
+      status == other.status;
 
   /// The moment the follow-up becomes overdue.
   DateTime get effectiveDueAt {
@@ -75,6 +138,10 @@ class Interaction {
   final List<String> referenceNumbers;
   final String? commitment;
   final FollowUp? followUp;
+
+  /// When the follow-up was completed, if it is and that was recorded.
+  DateTime? get followUpCompletedAt => followUp?.completedAt;
+
   Interaction copyWith({
     PartyId? partyId,
     String? summary,
@@ -107,6 +174,35 @@ class RecentCursor {
   RecentCursor.after(Interaction last)
     : timestamp = last.timestamp,
       id = last.id;
+  final DateTime timestamp;
+  final InteractionId id;
+}
+
+/// A search match joined with its party, so result rows never look the party
+/// up one at a time (#69). [rank] is 0 for an exact reference match, 1 for an
+/// exact party, contact or summary match and 2 for any other match.
+class SearchEntry extends InteractionEntry {
+  const SearchEntry({
+    required super.party,
+    required super.interaction,
+    required this.rank,
+  });
+  final int rank;
+}
+
+/// Keyset position for paging search results, which are ordered by rank,
+/// then newest first, then by ID so ties never repeat or skip across pages.
+class SearchCursor {
+  const SearchCursor({
+    required this.rank,
+    required this.timestamp,
+    required this.id,
+  });
+  SearchCursor.after(SearchEntry last)
+    : rank = last.rank,
+      timestamp = last.interaction.timestamp,
+      id = last.interaction.id;
+  final int rank;
   final DateTime timestamp;
   final InteractionId id;
 }
@@ -148,9 +244,55 @@ class UpdateInteractionCommand {
   final String? targetPartyName;
 }
 
+/// Everything a party delete removed, so it can be undone (#81).
+class PartyArchive {
+  const PartyArchive({required this.party, required this.interactions});
+  final Party party;
+
+  /// Every interaction the party had, with references and follow-ups.
+  final List<Interaction> interactions;
+}
+
+/// What a merge changed, so it can be undone (#81): the removed [source]
+/// party and exactly the interactions that moved to [target].
+class MergeRecord {
+  const MergeRecord({
+    required this.source,
+    required this.target,
+    required this.moved,
+  });
+  final Party source;
+  final PartyId target;
+  final List<InteractionId> moved;
+}
+
+/// Undo refused because a party with the same (Unicode-folded) name or ID
+/// exists again.
+String undoNameClashMessage(String name) =>
+    'Can\'t undo: a party named "$name" exists now.';
+
+/// Undo refused because records it would restore or move back have changed.
+const undoChangedMessage =
+    'Can\'t undo: some of these records have changed since.';
+
+/// An edit refused because the interaction was deleted in the meantime
+/// (#103). Saving it would bring the deleted record back.
+const interactionGoneMessage =
+    'This interaction was deleted, so the change was not saved.';
+
 /// Why an import was refused: imports only go into an empty ledger.
 const ledgerNotEmptyMessage =
     'Import only works on an empty ledger. Delete existing records first.';
+
+/// Thrown when a follow-up changed or was deleted before it could be
+/// completed or reopened; nothing was changed.
+class FollowUpConflict implements Exception {
+  const FollowUpConflict();
+  @override
+  String toString() =>
+      'This follow-up was changed or deleted in the meantime. '
+      'Nothing was changed.';
+}
 
 /// Thrown when a rename would collide with another party's name.
 class PartyNameConflict implements Exception {

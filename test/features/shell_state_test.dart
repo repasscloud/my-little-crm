@@ -171,6 +171,7 @@ void main() {
     await _start(tester, service, 390);
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
+    // Matches are newest first, so "Note 18" is on screen.
     await tester.enterText(find.byType(TextField), 'Note 1');
     await tester.pumpAndSettle();
     final searchField = find.descendant(
@@ -180,12 +181,12 @@ void main() {
     bool focused() =>
         tester.widget<EditableText>(searchField).focusNode.hasFocus;
     expect(focused(), isTrue);
-    expect(find.text('Note 12'), findsOneWidget);
+    expect(find.text('Note 18'), findsOneWidget);
 
     for (final width in [600.0, 900, 599, 390]) {
       await _resize(tester, width);
       expect(find.text('Note 1'), findsOneWidget, reason: '$width');
-      expect(find.text('Note 12'), findsOneWidget, reason: '$width');
+      expect(find.text('Note 18'), findsOneWidget, reason: '$width');
       expect(focused(), isTrue, reason: '$width');
     }
 
@@ -195,7 +196,7 @@ void main() {
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
     expect(find.text('Note 1'), findsOneWidget);
-    expect(find.text('Note 12'), findsOneWidget);
+    expect(find.text('Note 18'), findsOneWidget);
   });
 
   testWidgets('an open editor keeps its draft across 599/600 and 840, and '
