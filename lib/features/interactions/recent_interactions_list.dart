@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
+import '../../core/reveal_selected.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'communication_method_icon.dart';
+import '../../core/log.dart';
 
 /// The home list: newest interactions first, loaded a page at a time from
 /// SQLite as the user scrolls, instead of the whole ledger (#39).
@@ -63,7 +65,8 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
         _loading = false;
         _error = null;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('recent_interactions_list: _reload failed', error, stackTrace);
       if (mounted && generation == _generation) {
         setState(() {
           _loading = false;
@@ -88,7 +91,8 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
         _hasMore = page.length == widget.pageSize;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('recent_interactions_list: _loadMore failed', error, stackTrace);
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
       }
@@ -144,38 +148,43 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
             );
           }
           final entry = _entries[index];
-          return Card(
-            child: ListTile(
-              selected: entry.interaction.id == widget.selectedId,
-              leading: CircleAvatar(
-                child: Icon(
-                  entry.interaction.method.icon,
-                  semanticLabel: entry.interaction.method.label,
+          return RevealSelected(
+            selected: entry.interaction.id == widget.selectedId,
+            child: Card(
+              child: ListTile(
+                selected: entry.interaction.id == widget.selectedId,
+                leading: CircleAvatar(
+                  child: Icon(
+                    entry.interaction.method.icon,
+                    semanticLabel: entry.interaction.method.label,
+                  ),
                 ),
-              ),
-              onTap: () => widget.onOpen(entry),
-              // The locale date can be long ("Thu, Nov 12 10:30 AM"), so it
-              // shares the title row instead of squeezing the text column.
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
+                onTap: () => widget.onOpen(entry),
+                // The locale date can be long ("Thu, Nov 12 10:30 AM"), so it
+                // shares the title row instead of squeezing the text column,
+                // and moves under the name when a narrow pane or large text
+                // leaves no room beside it (#66).
+                title: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
                       entry.party.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    format.dateTime(entry.interaction.timestamp),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-              subtitle: Text(
-                entry.interaction.summary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                    Text(
+                      format.dateTime(entry.interaction.timestamp),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  entry.interaction.summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           );

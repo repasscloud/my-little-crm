@@ -16,6 +16,10 @@ for anything inside the current constraints, and rerun `flutter analyze`,
 | `intl` | Localized dates (`lib/core/date_format.dart`) |
 | `pdf` | Party-history and whole-ledger PDF reports |
 | `file_picker` | Native save/open pickers for exports and imports |
+| `flutter_local_notifications` | Follow-up reminders as local notifications on Android, iOS and macOS (`lib/features/reminders/`, #43) |
+| `timezone` | Time-zone-aware times for scheduled reminders (`zonedSchedule` requires it) |
+| `flutter_timezone` | Reads the device's IANA time zone for `timezone` |
+| `iphone_duo` | iPhone Duo status bar column: side tabs, toolbar and Back on the closed outer display (#65); see `docs/IPHONE-DUO.md`. iOS-only plugin, a no-op elsewhere |
 
 Removed in v1.1.1, because none of them was used: `flutter_riverpod`
 (its only use was an empty `ProviderScope`), `go_router` (never imported;
