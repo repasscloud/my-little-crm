@@ -8,7 +8,10 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/ledger.dart';
+import 'export_file_names.dart';
+import 'export_progress.dart';
 import 'history_export_service.dart';
+import '../../core/log.dart';
 
 /// "Export everything" and its matching import (#37): a stopgap for moving to
 /// a new device until encrypted backup arrives.
@@ -23,9 +26,8 @@ class LedgerTransfer {
 
   Future<ExportedLedger> build() async {
     final snapshot = await service.snapshot();
-    final day = snapshot.generatedAt.toUtc().toIso8601String().substring(0, 10);
     return ExportedLedger(
-      'my-little-crm-export-$day.json',
+      'my-little-crm-export-${exportFileDate(snapshot.generatedAt)}.json',
       Uint8List.fromList(utf8.encode(snapshot.toJson())),
       parties: snapshot.parties.length,
       interactions: snapshot.interactions.length,
@@ -71,7 +73,8 @@ class LedgerTransfer {
           ),
         );
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: exportEverything failed', error, stackTrace);
       messenger.showSnackBar(
         const SnackBar(content: Text('Could not export. Please try again.')),
       );
@@ -106,39 +109,27 @@ class LedgerTransfer {
     );
     if (ok != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     void say(String text) =>
         messenger.showSnackBar(SnackBar(content: Text(text)));
-    // A large ledger takes a while; the layout itself runs off the UI thread.
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 24),
-                Expanded(child: Text('Creating PDF report…')),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
     ExportDocument? file;
     try {
-      file = await exporter.exportLedgerPdf();
+      // A large ledger takes a while; the layout runs off the UI thread.
+      file = await withExportProgress(
+        context,
+        'Creating PDF report…',
+        exporter.exportLedgerPdf,
+      );
     } on StateError catch (error) {
       say(error.message);
     } on PdfPageLimitException catch (error) {
       say(error.message);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'ledger_transfer: creating the ledger PDF failed',
+        error,
+        stackTrace,
+      );
       say('Could not create the PDF. Please try again.');
-    } finally {
-      navigator.pop();
     }
     if (file == null) return;
     try {
@@ -151,18 +142,23 @@ class LedgerTransfer {
       if (saved != null) {
         say('Saved PDF report (not encrypted, not importable)');
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'ledger_transfer: saving the ledger PDF failed',
+        error,
+        stackTrace,
+      );
       say('Could not save the PDF. Please try again.');
     }
   }
 
   Future<void> importExport(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    void say(String text) =>
-        messenger.showSnackBar(SnackBar(content: Text(text)));
     try {
       if ((await service.parties.list()).isNotEmpty) {
-        say(CrmService.ledgerNotEmptyMessage);
+        messenger.showSnackBar(
+          const SnackBar(content: Text(CrmService.ledgerNotEmptyMessage)),
+        );
         return;
       }
       final picked = await FilePicker.pickFile(
@@ -172,7 +168,31 @@ class LedgerTransfer {
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
-      final ledger = LedgerSnapshot.fromJson(utf8.decode(bytes));
+      if (!context.mounted) return;
+      await importBytes(context, bytes);
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: importExport failed', error, stackTrace);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not import. Please try again.')),
+      );
+    }
+  }
+
+  /// Validates [bytes] as an export, asks for confirmation and imports it.
+  /// A file that fails validation is refused with its specific reason before
+  /// the confirmation, and nothing is written (#63).
+  Future<void> importBytes(BuildContext context, List<int> bytes) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    try {
+      final String source;
+      try {
+        source = utf8.decode(bytes);
+      } on FormatException {
+        throw const FormatException('This file is not valid JSON.');
+      }
+      final ledger = LedgerSnapshot.fromJson(source);
       if (!context.mounted) return;
       final ok = await showDialog<bool>(
         context: context,
@@ -196,7 +216,10 @@ class LedgerTransfer {
       );
       if (ok != true) return;
       await service.importLedger(ledger);
-      say('Imported ${ledger.interactions.length} interactions');
+      // Count what was stored rather than what the file claimed.
+      final parties = (await service.parties.list()).length;
+      final interactions = await service.interactions.count();
+      say('Imported $parties parties and $interactions interactions');
     } on FormatException catch (error) {
       say(error.message);
     } on StateError catch (error) {
@@ -205,7 +228,8 @@ class LedgerTransfer {
             ? error.message
             : 'Could not import. Please try again.',
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ledger_transfer: importBytes failed', error, stackTrace);
       say('Could not import. Please try again.');
     }
   }

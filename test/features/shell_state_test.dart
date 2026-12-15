@@ -8,6 +8,7 @@ import 'package:my_little_crm/features/interactions/interaction_editor.dart';
 import 'package:my_little_crm/features/interactions/recent_interactions_list.dart';
 import 'package:my_little_crm/features/parties/party_history_screen.dart';
 import 'package:my_little_crm/features/search/search_screen.dart';
+import 'package:my_little_crm/features/shell/shell_state.dart';
 
 // Synthetic window widths: regression fixtures for the breakpoints only, not
 // a claim about any real device (#64). Real Duo/iPad/desktop evidence is
@@ -66,6 +67,8 @@ bool _selected(WidgetTester tester, Finder text) => tester
     .selected;
 
 void main() {
+  _followsMovedInteraction();
+
   testWidgets('one app keeps destination, selection and scroll across '
       '390 → 600 → 900 → 599 → 390 and the 839/840 boundary', (tester) async {
     final service = await _service();
@@ -171,6 +174,7 @@ void main() {
     await _start(tester, service, 390);
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
+    // Matches are newest first, so "Note 18" is on screen.
     await tester.enterText(find.byType(TextField), 'Note 1');
     await tester.pumpAndSettle();
     final searchField = find.descendant(
@@ -180,12 +184,12 @@ void main() {
     bool focused() =>
         tester.widget<EditableText>(searchField).focusNode.hasFocus;
     expect(focused(), isTrue);
-    expect(find.text('Note 12'), findsOneWidget);
+    expect(find.text('Note 18'), findsOneWidget);
 
     for (final width in [600.0, 900, 599, 390]) {
       await _resize(tester, width);
       expect(find.text('Note 1'), findsOneWidget, reason: '$width');
-      expect(find.text('Note 12'), findsOneWidget, reason: '$width');
+      expect(find.text('Note 18'), findsOneWidget, reason: '$width');
       expect(focused(), isTrue, reason: '$width');
     }
 
@@ -195,7 +199,7 @@ void main() {
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
     expect(find.text('Note 1'), findsOneWidget);
-    expect(find.text('Note 12'), findsOneWidget);
+    expect(find.text('Note 18'), findsOneWidget);
   });
 
   testWidgets('an open editor keeps its draft across 599/600 and 840, and '
@@ -410,4 +414,34 @@ void main() {
     expect(find.byType(BackButton), findsNothing);
     expect(find.text('Acme Rentals'), findsNothing);
   });
+}
+
+void _followsMovedInteraction() {
+  for (final shown in [false, true]) {
+    test('the selected interaction is followed to the party it moves to '
+        '(${shown ? 'detail shown' : 'detail hidden'})', () async {
+      final service = await _service();
+      final state = ShellState(service);
+      addTearDown(state.dispose);
+      final note = (await service.searchInteractions('Note 03')).single;
+      final from = (await service.parties.get(note.partyId))!;
+      state.selectInteraction(from, note.id);
+
+      await service.updateInteraction(
+        UpdateInteractionCommand(
+          interaction: note,
+          summary: note.summary,
+          targetPartyName: 'Harbour Bank',
+        ),
+      );
+      await state.verifySelections(
+        displayed: {if (shown) ShellDestination.interactions},
+      );
+
+      expect(from.name, isNot('Harbour Bank'));
+      expect(await service.parties.get(from.id), isNotNull);
+      expect(state.interactionParty?.name, 'Harbour Bank');
+      expect(state.selectedInteraction, note.id);
+    });
+  }
 }

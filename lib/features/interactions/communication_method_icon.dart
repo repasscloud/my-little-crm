@@ -13,14 +13,4 @@ extension CommunicationMethodIcon on CommunicationMethod {
   };
 }
 
-extension CommunicationMethodLabel on CommunicationMethod {
-  /// How the method is named to people (and screen readers).
-  String get label => switch (this) {
-    CommunicationMethod.phone => 'Phone',
-    CommunicationMethod.email => 'Email',
-    CommunicationMethod.sms => 'SMS',
-    CommunicationMethod.letter => 'Letter',
-    CommunicationMethod.chat => 'Chat',
-    CommunicationMethod.other => 'Other',
-  };
-}
+// The method's label (`label`) is in domain/models.dart (E2 #85).
