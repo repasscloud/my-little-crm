@@ -4,6 +4,7 @@ import 'package:iphone_duo/iphone_duo.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/ledger_transfer.dart';
+import '../follow_ups/follow_up_ticker.dart';
 import '../follow_ups/follow_ups_screen.dart';
 import '../interactions/interaction_editor.dart';
 import '../interactions/recent_interactions_list.dart';
@@ -42,6 +43,9 @@ class _AppShellState extends State<AppShell> {
   late final ShellState _state = ShellState(service);
   int _overdue = 0;
 
+  /// Drives the overdue badge and the follow-ups screen together (#68).
+  late final FollowUpTicker _followUps;
+
   // Each destination keeps its State (loaded rows, scroll position, focus,
   // results) when the layout around it changes.
   final _interactionsKey = GlobalKey(debugLabel: 'interactions');
@@ -68,7 +72,8 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     service.revision.addListener(_onRevision);
     _state.addListener(_onStateChanged);
-    _refreshOverdue();
+    _followUps = FollowUpTicker.forService(service)
+      ..addListener(_refreshOverdue);
   }
 
   @override
@@ -76,6 +81,7 @@ class _AppShellState extends State<AppShell> {
     service.revision.removeListener(_onRevision);
     _state.removeListener(_onStateChanged);
     _state.dispose();
+    _followUps.dispose();
     super.dispose();
   }
 
@@ -84,19 +90,15 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _onRevision() {
-    _refreshOverdue();
     _state.verifySelections(
       displayed: {if (_twoPane) _state.destination, ?_historyDestination},
     );
   }
 
-  Future<void> _refreshOverdue() async {
-    try {
-      final count = await service.overdueFollowUpCount();
-      if (mounted && count != _overdue) setState(() => _overdue = count);
-    } catch (_) {
-      // The badge is a hint; the follow-ups screen reports load failures.
-    }
+  // The badge is a hint; the follow-ups screen reports load failures.
+  void _refreshOverdue() {
+    final count = _followUps.overdueCount;
+    if (count != _overdue) setState(() => _overdue = count);
   }
 
   void _openInteraction(InteractionEntry entry) {
@@ -244,6 +246,7 @@ class _AppShellState extends State<AppShell> {
           child: FollowUpsScreen(
             key: const PageStorageKey('follow-ups'),
             service: service,
+            ticker: _followUps,
           ),
         );
       case ShellDestination.parties:
