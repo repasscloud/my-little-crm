@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/clock.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../core/log.dart';
 
 /// Open follow-ups, recently completed ones and the party names they show.
 class FollowUpData {
@@ -12,8 +13,8 @@ class FollowUpData {
   final List<Interaction> items;
   final Map<PartyId, String> partyNames;
 
-  /// Completed follow-ups, latest due date first (bounded; see
-  /// [CrmService.recentlyCompletedFollowUps]).
+  /// Follow-ups completed in the last 14 days, most recently completed
+  /// first (bounded; see [CrmService.recentlyCompletedFollowUps], #101).
   final List<Interaction> completed;
 }
 
@@ -105,7 +106,8 @@ class FollowUpTicker extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       _error = null;
       _snapshot = FollowUpSnapshot(data, clock.now());
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('follow_up_ticker: load failed', error, stackTrace);
       if (_disposed || generation != _generation) return;
       _error = error;
     }

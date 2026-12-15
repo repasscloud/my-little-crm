@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../core/log.dart';
 import '../interactions/interaction_editor.dart';
 import '../reminders/reminders.dart';
 import 'follow_up_ticker.dart';
@@ -44,7 +45,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
     final open = item.followUp!;
     try {
       await service.completeFollowUp(item.id, expected: open);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _complete failed', error, stackTrace);
       _report(messenger, error, 'Could not complete follow-up.');
       return;
     }
@@ -56,8 +58,13 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
           action: SnackBarAction(
             label: 'Undo',
             // Runs even if this screen has gone; uses only captured values.
-            onPressed: () =>
-                _reopen(messenger, service, item.id, open.complete()),
+            onPressed: () => _reopen(
+              messenger,
+              service,
+              item.id,
+              // Matched on due date, time and status (sameAs).
+              open.complete(service.clock.now()),
+            ),
           ),
         ),
       );
@@ -71,7 +78,8 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
   ) async {
     try {
       await service.reopenFollowUp(id, expected: completed);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _reopen failed', error, stackTrace);
       _report(messenger, error, 'Could not reopen follow-up.');
     }
   }
@@ -268,9 +276,9 @@ class _FollowUpTile extends StatelessWidget {
   }
 }
 
-/// Collapsed by default. Without a completion timestamp, it lists the
-/// completed follow-ups with the latest due dates (see
-/// [CrmService.recentlyCompletedFollowUps]).
+/// Collapsed by default. It lists the follow-ups completed in the last 14
+/// days, most recently completed first (see
+/// [CrmService.recentlyCompletedFollowUps], #101).
 class _RecentlyCompleted extends StatelessWidget {
   const _RecentlyCompleted({
     required this.items,

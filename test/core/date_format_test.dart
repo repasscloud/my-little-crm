@@ -65,7 +65,7 @@ void main() {
 
     await tester.tap(find.text('Quote call'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Today 14:05 · phone'), findsOneWidget);
+    expect(find.textContaining('Today 14:05 · Phone'), findsOneWidget);
     expect(find.textContaining('.000'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -74,6 +74,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'quote');
     await tester.pumpAndSettle();
-    expect(find.text('Today 14:05 · phone'), findsOneWidget);
+    expect(find.text('Today 14:05 · Phone'), findsOneWidget);
   });
 }

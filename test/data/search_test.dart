@@ -262,7 +262,7 @@ void main() {
         followUp: FollowUp(dueAt: now),
       ),
     );
-    expect((await repository.search('8419')).single.id, 'one');
+    expect((await repository.search('8419')).single.interaction.id, 'one');
     expect(await repository.search('%'), isEmpty);
     expect(await repository.search(' '), isEmpty);
     await db.close();
@@ -280,7 +280,7 @@ void main() {
     );
     expect((await repository.get('one'))!.createdAt, now);
     expect(await repository.search('premium'), isEmpty);
-    expect((await repository.search('settled')).single.id, 'one');
+    expect((await repository.search('settled')).single.interaction.id, 'one');
     final service = CrmService(
       parties: LocalPartyRepository(db),
       interactions: repository,

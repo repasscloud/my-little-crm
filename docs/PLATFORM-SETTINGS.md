@@ -210,6 +210,48 @@ key. On macOS, GitHub release builds are currently ad-hoc signed
 can ask the user to allow an app with a different signature to access it.
 Developer ID or Mac App Store signing with a fixed Team ID avoids this.
 
+### Copies made before a schema upgrade
+
+When an app update raises the database schema version, `AppDatabase.open`
+first writes a backup in the same folder (#80):
+
+```
+crm.sqlite.pre-v<old version>-<UTC yyyyMMddTHHmmssSSS>Z.bak
+```
+
+- **The backup is one self-contained SQLite file.** It is written with
+  `VACUUM INTO`, so it includes anything still in a `crm.sqlite-wal` file.
+  There are never `.bak-wal` or `.bak-shm` files to keep with it. On SQLite
+  older than 3.27 (Android 7–10), `crm.sqlite` and its WAL are copied with
+  no connection open, and the copied WAL is folded into the copy, which must
+  pass `integrity_check`. `crm.sqlite` itself is not written to, and the
+  result is still one file.
+- **No write is in progress.** The version check and `VACUUM INTO` run on a
+  short read-only connection, which is closed before the upgrade opens the
+  file for writing.
+- **A failed backup stops the upgrade.** The backup is written under a
+  temporary name and renamed only when it is complete. If writing fails, the
+  partial file is deleted, the upgrade does not run, and `crm.sqlite` is
+  untouched. The app shows its startup error with **Try again** (#72).
+- **Only the newest 3 backups are kept.** Older ones are deleted after a
+  successful backup.
+- **Only native files are backed up.** The web build and the demo use
+  in-memory databases and never write backups.
+
+To restore a backup:
+
+1. Quit the app.
+2. Move `crm.sqlite` out of the folder, together with any `crm.sqlite-wal`
+   and `crm.sqlite-shm` files. Leaving an old `-wal` or `-shm` file behind
+   would mix it with the restored file.
+3. Copy the `.bak` file to `crm.sqlite`.
+
+The next launch upgrades the restored file again, writing a new backup first.
+
+`test/data/pre_migration_backup_test.dart` covers this on schema 1, 2 and 3
+fixture files, including a WAL-mode file and these restore steps followed
+literally.
+
 ## Follow-up reminders (local notifications)
 
 Open follow-ups get one local notification each (#43), scheduled on the
@@ -314,6 +356,35 @@ first time a saved follow-up needs a reminder.
 native scheduler. Run it only on a disposable iOS simulator or Android
 emulator, never against the macOS app, because that is the real app's
 notification identity.
+
+### Schema versions
+
+| Version | Adds |
+| --- | --- |
+| 1 | Parties, interactions, references and full-text search |
+| 2 | Unicode-folded `*_search` columns and their indexes |
+| 3 | Fixed-width UTC timestamps |
+| 4 | `follow_up_has_time` and the home-list and follow-up indexes |
+| 5 | `follow_up_completed_at` and the `interactions_follow_up_completed` index (#101) |
+
+**Schema 5:** `follow_up_completed_at` is the fixed-width UTC time a
+follow-up was marked completed.
+- Follow-ups already completed when the upgrade runs keep NULL. Their
+  completion time was never recorded, so none is invented. They still show
+  as completed, but a time-window query such as "Recently completed" leaves
+  them out.
+- Completing a follow-up records the time from the app's clock.
+- Editing a completed follow-up, including its date, keeps the recorded
+  time, because it stays completed. The editor keeps the status.
+- Reopening a follow-up or removing it clears the time. An open follow-up
+  never has one.
+- Exports carry the time as an optional `followUp.completedAt`. Older
+  exports without it still import. App versions up to 1.1.1 ignore fields
+  they don't know, so they import new exports without the time.
+
+`test/data/follow_up_completed_at_test.dart` upgrades schema 1 to 4 fixtures
+to 5. It also checks that a failed schema-5 step leaves a usable schema-4
+file and the pre-migration copy.
 
 ## Tests and CI tied to these settings
 
