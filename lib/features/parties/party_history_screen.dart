@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart';
 
 import '../../core/date_format.dart';
 import '../../core/reveal_selected.dart';
@@ -7,6 +7,7 @@ import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/history_export_service.dart';
 import '../interactions/interaction_editor.dart';
+import '../../core/log.dart';
 
 enum _PartyAction { rename, merge, delete }
 
@@ -81,7 +82,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       } else if (current.name != party.name) {
         setState(() => party = current);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _refresh failed', error, stackTrace);
       // The history FutureBuilder reports storage failures with Retry.
     }
   }
@@ -118,7 +120,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           : await exporter.exportJson(party.id);
       final saved = await exporter.save(document);
       if (context.mounted && saved) _message('History exported');
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _export failed', error, stackTrace);
       _message(
         error is StateError &&
                 error.message == HistoryExportService.unsupportedPdfTextMessage
@@ -156,7 +159,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         action: 'Merge',
       );
       if (merge) await _merge(conflict.existing);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _rename failed', error, stackTrace);
       _message('Could not rename. Please try again.');
     }
   }
@@ -167,7 +171,12 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       others = (await service.parties.list())
           .where((p) => p.id != party.id)
           .toList();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'party_history_screen: _chooseMergeTarget failed',
+        error,
+        stackTrace,
+      );
       _message('Could not load parties. Please try again.');
       return;
     }
@@ -181,7 +190,15 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       builder: (_) => _MergeTargetDialog(source: party, parties: others),
     );
     if (target == null || !mounted) return;
-    final count = await service.partyInteractionCount(party.id);
+    final int count;
+    try {
+      count = await service.partyInteractionCount(party.id);
+    } catch (error, stackTrace) {
+      logError('party_history_screen: merge count failed', error, stackTrace);
+      _message('Could not merge. Please try again.');
+      return;
+    }
+    if (!mounted) return;
     final ok = await _confirm(
       title: 'Merge into "${target.name}"?',
       body:
@@ -192,40 +209,89 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     if (ok) await _merge(target);
   }
 
+  /// Shows [text] with an Undo action (#81). The messenger outlives this
+  /// screen, so Undo still works after it has closed.
+  void _offerUndo(String text, Future<void> Function() undo) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            try {
+              await undo();
+              say('Undone');
+            } on StateError catch (error, stackTrace) {
+              logError('party_history_screen: undo refused', error, stackTrace);
+              say(error.message);
+            } catch (error, stackTrace) {
+              logError('party_history_screen: undo failed', error, stackTrace);
+              say('Could not undo. Please try again.');
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _merge(Party target) async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
     _leaving = true;
     try {
-      await service.mergeParties(source: party.id, target: target.id);
-      _message('Merged into ${target.name}');
+      final record = await service.mergeParties(
+        source: party.id,
+        target: target.id,
+      );
+      _offerUndo('Merged into ${target.name}', () => service.undoMerge(record));
       if (mounted) _leave(target);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _merge failed', error, stackTrace);
       _leaving = false;
       _message('Could not merge. Please try again.');
     }
   }
 
   Future<void> _delete() async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
+    final party = this.party;
     final int count;
     try {
       count = await service.partyInteractionCount(party.id);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _message('Could not delete. Please try again.');
       return;
     }
     final ok = await _confirm(
       title: 'Delete "${party.name}"?',
       body: count == 0
-          ? 'This party has no interactions. This cannot be undone.'
-          : 'This also deletes ${_interactions(count)}. This cannot be undone.',
+          ? 'This party has no interactions. You can undo this for a few '
+                'seconds.'
+          : 'This also deletes ${_interactions(count)}. You can undo this for '
+                'a few seconds.',
       action: count == 0 ? 'Delete party' : 'Delete party and $count',
     );
     if (!ok) return;
     _leaving = true;
     try {
-      await service.deleteParty(party.id);
-      _message('Deleted ${party.name}');
+      final archive = await service.deleteParty(party.id);
+      if (archive != null) {
+        _offerUndo(
+          'Deleted ${party.name}',
+          () => service.undoDeleteParty(archive),
+        );
+      } else {
+        _message('Deleted ${party.name}');
+      }
       if (mounted) _leave(null);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _leaving = false;
       _message('Could not delete. Please try again.');
     }
@@ -324,47 +390,185 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           if (snapshot.data!.isEmpty) {
             return const Center(child: Text('No interactions with this party'));
           }
-          return ListView(
-            // Lay out every row of a highlighted history (one party's, so
-            // bounded) so the highlighted one can be scrolled into view
-            // wherever it is (#66).
-            scrollCacheExtent: widget.highlight == null
-                ? null
-                : const ScrollCacheExtent.pixels(100000),
-            children: [
-              for (final item in snapshot.data!)
-                RevealSelected(
-                  selected: item.id == widget.highlight,
-                  child: ListTile(
-                    selected: item.id == widget.highlight,
-                    onTap: () => editInteraction(
-                      context,
-                      service,
-                      existing: item,
-                      partyName: party.name,
-                    ),
-                    title: Text(item.summary),
-                    subtitle: Text(
-                      [
-                        '${format.dateTime(item.timestamp)} · ${item.method.name}',
-                        if (item.contactName != null) item.contactName!,
-                        ...item.referenceNumbers,
-                        if (item.commitment != null) item.commitment!,
-                        if (item.followUp != null)
-                          'Follow-up '
-                              '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
-                              ': ${item.followUp!.status.name}',
-                      ].join('\n'),
-                    ),
-                    trailing: item.followUp?.status == FollowUpStatus.completed
-                        ? const Icon(Icons.check_circle)
-                        : const Icon(Icons.edit_outlined),
-                  ),
+          return _HistoryList(
+            items: snapshot.data!,
+            highlight: widget.highlight,
+            // Lazy rows (D1 #87); the highlighted one is built first and
+            // stays in view when the width changes (C2 #66).
+            itemBuilder: (context, item) => RevealSelected(
+              selected: item.id == widget.highlight,
+              child: ListTile(
+                selected: item.id == widget.highlight,
+                onTap: () => editInteraction(
+                  context,
+                  service,
+                  existing: item,
+                  partyName: party.name,
                 ),
-            ],
+                title: Text(item.summary),
+                subtitle: Text(
+                  [
+                    '${format.dateTime(item.timestamp)} · ${item.method.name}',
+                    if (item.contactName != null) item.contactName!,
+                    ...item.referenceNumbers,
+                    if (item.commitment != null) item.commitment!,
+                    if (item.followUp != null)
+                      'Follow-up '
+                          '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}'
+                          ': ${item.followUp!.status.name}',
+                  ].join('\n'),
+                ),
+                trailing: item.followUp?.status == FollowUpStatus.completed
+                    ? const Icon(Icons.check_circle)
+                    : const Icon(Icons.edit_outlined),
+              ),
+            ),
           );
         },
       ),
+    );
+  }
+}
+
+/// The history rows, built lazily (#87).
+///
+/// Rows vary in height, so a lazy list cannot jump to a far row without laying
+/// out every row before it. Instead the highlighted row's index splits the
+/// list in two around a centre sliver: the rows from the highlight on grow
+/// down from a point near the top of the viewport, and the earlier rows grow
+/// up above it. Only the rows on screen are ever built, and the highlight is
+/// on screen however tall the rows before it are.
+class _HistoryList extends StatefulWidget {
+  const _HistoryList({
+    required this.items,
+    required this.highlight,
+    required this.itemBuilder,
+  });
+  final List<Interaction> items;
+  final InteractionId? highlight;
+  final Widget Function(BuildContext context, Interaction item) itemBuilder;
+  @override
+  State<_HistoryList> createState() => _HistoryListState();
+}
+
+class _HistoryListState extends State<_HistoryList> {
+  /// Where the highlighted row sits, as a fraction of the viewport height.
+  static const _anchor = 0.3;
+
+  final _controller = ScrollController();
+  final _before = GlobalKey();
+  var _center = GlobalKey();
+
+  /// Set once the whole list is measured to fit on screen: then it is shown
+  /// from the top, which also shows the highlight.
+  var _fits = false;
+  late Map<InteractionId, int> _indexOf = _index(widget.items);
+
+  static Map<InteractionId, int> _index(List<Interaction> items) => {
+    for (var i = 0; i < items.length; i++) items[i].id: i,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _settle(reset: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HistoryList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldIndex = _indexOf[oldWidget.highlight];
+    if (!identical(oldWidget.items, widget.items)) {
+      _indexOf = _index(widget.items);
+    }
+    if (oldWidget.highlight != widget.highlight ||
+        _indexOf[widget.highlight] != oldIndex ||
+        (_fits && widget.items.length > oldWidget.items.length)) {
+      // A new highlight, or it moved, or a list that fitted has grown.
+      _center = GlobalKey();
+      _fits = false;
+      _settle(reset: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// After the next layout: start from the (new) highlight if [reset], then
+  /// close any gap above the first row or below the last.
+  void _settle({required bool reset}) {
+    if (widget.highlight == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final position = _controller.position;
+      if (reset && position.pixels != 0) {
+        position.jumpTo(0);
+        _settle(reset: false);
+        return;
+      }
+      if (_fits || (_indexOf[widget.highlight] ?? 0) == 0) return;
+      double? extent(GlobalKey key) =>
+          (key.currentContext?.findRenderObject() as RenderSliver?)
+              ?.geometry
+              ?.scrollExtent;
+      // Each extent is exact whenever it is shorter than the space it has.
+      final before = extent(_before);
+      final after = extent(_center);
+      if (before == null || after == null) return;
+      final viewport = position.viewportDimension;
+      final above = viewport * _anchor;
+      if (before + after <= viewport) {
+        setState(() => _fits = true);
+        _settle(reset: true);
+      } else if (before < above) {
+        position.jumpTo(above - before);
+      } else if (after < viewport - above) {
+        position.jumpTo(after - (viewport - above));
+      }
+    });
+  }
+
+  Widget _row(BuildContext context, int index) {
+    final item = widget.items[index];
+    return KeyedSubtree(
+      key: ValueKey(item.id),
+      child: widget.itemBuilder(context, item),
+    );
+  }
+
+  int? _findChild(Key key, {required int start, required bool up}) {
+    final index = _indexOf[(key as ValueKey<InteractionId>).value];
+    if (index == null) return null;
+    final offset = up ? start - 1 - index : index - start;
+    return offset < 0 ? null : offset;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = _fits ? 0 : _indexOf[widget.highlight] ?? 0;
+    return CustomScrollView(
+      controller: _controller,
+      center: _center,
+      anchor: start > 0 ? _anchor : 0,
+      slivers: [
+        SliverList.builder(
+          key: _before,
+          itemCount: start,
+          findChildIndexCallback: (key) =>
+              _findChild(key, start: start, up: true),
+          itemBuilder: (context, i) => _row(context, start - 1 - i),
+        ),
+        SliverList.builder(
+          key: _center,
+          itemCount: widget.items.length - start,
+          findChildIndexCallback: (key) =>
+              _findChild(key, start: start, up: false),
+          itemBuilder: (context, i) => _row(context, start + i),
+        ),
+      ],
     );
   }
 }
