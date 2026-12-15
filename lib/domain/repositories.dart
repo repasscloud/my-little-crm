@@ -53,6 +53,18 @@ abstract interface class InteractionRepository {
   Future<List<Interaction>> forParty(PartyId partyId);
   Future<List<Interaction>> openFollowUps();
 
+  /// Up to [limit] completed follow-ups, latest due date first.
+  Future<List<Interaction>> completedFollowUps({int limit = 20});
+
+  /// Sets the follow-up status of [id] only if its follow-up still matches
+  /// [expected] (due date, time flag and status), as one atomic step.
+  /// Returns false, changing nothing, if it changed or was deleted.
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  });
+
   /// Newest-first page of interactions joined with their party.
   Future<List<InteractionEntry>> recent({int limit = 50, RecentCursor? after});
   Future<int> countForParty(PartyId partyId);
@@ -337,6 +349,38 @@ class MemoryInteractionRepository implements InteractionRepository {
           .where((item) => item.followUp?.status == FollowUpStatus.open)
           .toList()
         ..sort((a, b) => a.followUp!.dueAt.compareTo(b.followUp!.dueAt));
+
+  @override
+  Future<List<Interaction>> completedFollowUps({int limit = 20}) async =>
+      (_items.values
+              .where(
+                (item) => item.followUp?.status == FollowUpStatus.completed,
+              )
+              .toList()
+            ..sort((a, b) => b.followUp!.dueAt.compareTo(a.followUp!.dueAt)))
+          .take(limit)
+          .toList();
+
+  @override
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  }) async {
+    final item = _items[id];
+    final current = item?.followUp;
+    if (item == null || current == null || !current.sameAs(expected)) {
+      return false;
+    }
+    _items[id] = item.copyWith(
+      followUp: FollowUp(
+        dueAt: current.dueAt,
+        status: status,
+        hasTime: current.hasTime,
+      ),
+    );
+    return true;
+  }
 
   @override
   Future<List<InteractionEntry>> recent({
