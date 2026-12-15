@@ -158,6 +158,53 @@ void main() {
     );
   });
 
+  testWidgets('the last history row scrolls clear of the bottom inset', (
+    tester,
+  ) async {
+    const inset = 34.0; // An iPhone home indicator.
+    final service = CrmService.inMemory(clock: FixedClock(DateTime.utc(2026)));
+    final party = await service.parties.findOrCreate('Acme');
+    await service.interactions.saveAll([
+      for (var i = 0; i < 30; i++)
+        Interaction(
+          id: 'i$i',
+          partyId: party.id,
+          summary: 'Call $i',
+          timestamp: DateTime.utc(2020).add(Duration(hours: i)),
+          createdAt: DateTime.utc(2020),
+        ),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(padding: const EdgeInsets.only(bottom: inset)),
+          child: child!,
+        ),
+        home: PartyHistoryScreen(service: service, party: party),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    // Newest first, so the oldest record is the last row.
+    final last = find.ancestor(
+      of: find.text('Call 0'),
+      matching: find.byType(ListTile),
+    );
+    final screen = tester.getSize(find.byType(PartyHistoryScreen)).height;
+    expect(tester.getBottomLeft(last).dy, lessThanOrEqualTo(screen - inset));
+  });
+
   testWidgets('an edit refreshes the lazy history in place', (tester) async {
     final (service, party, newestFirst) = await _ledger();
     final target = newestFirst[2500];

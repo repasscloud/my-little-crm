@@ -619,6 +619,11 @@ class _HistoryListState extends State<_HistoryList> {
               _findChild(key, start: start, up: false),
           itemBuilder: (context, i) => _row(context, start + i),
         ),
+        // The screen's SafeArea leaves the bottom inset (the home indicator)
+        // to the list, as ListView did, so the last row scrolls clear of it.
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+        ),
       ],
     );
   }
