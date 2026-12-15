@@ -312,4 +312,14 @@ class _FailingSaveRepository extends MemoryInteractionRepository {
     if (fail) throw StateError('Disk unavailable');
     return super.save(value);
   }
+
+  @override
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+  }) async {
+    if (fail) throw StateError('Disk unavailable');
+    return super.setFollowUpStatus(id, expected: expected, status: status);
+  }
 }

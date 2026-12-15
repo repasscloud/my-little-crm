@@ -4,6 +4,7 @@ import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../interactions/interaction_editor.dart';
+import '../../core/log.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, required this.service, this.controller});
@@ -52,7 +53,8 @@ class _SearchScreenState extends State<SearchScreen> {
           _error = null;
         });
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('search_screen: _search failed', error, stackTrace);
       if (mounted && generation == _generation) {
         setState(() {
           _results = const [];

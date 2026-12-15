@@ -5,6 +5,7 @@ import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../export/history_export_service.dart';
 import '../interactions/interaction_editor.dart';
+import '../../core/log.dart';
 
 enum _PartyAction { rename, merge, delete }
 
@@ -79,7 +80,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       } else if (current.name != party.name) {
         setState(() => party = current);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _refresh failed', error, stackTrace);
       // The history FutureBuilder reports storage failures with Retry.
     }
   }
@@ -116,7 +118,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
           : await exporter.exportJson(party.id);
       final saved = await exporter.save(document);
       if (context.mounted && saved) _message('History exported');
-    } catch (error) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _export failed', error, stackTrace);
       _message(
         error is StateError &&
                 error.message == HistoryExportService.unsupportedPdfTextMessage
@@ -154,7 +157,8 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
         action: 'Merge',
       );
       if (merge) await _merge(conflict.existing);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _rename failed', error, stackTrace);
       _message('Could not rename. Please try again.');
     }
   }
@@ -165,7 +169,12 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       others = (await service.parties.list())
           .where((p) => p.id != party.id)
           .toList();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError(
+        'party_history_screen: _chooseMergeTarget failed',
+        error,
+        stackTrace,
+      );
       _message('Could not load parties. Please try again.');
       return;
     }
@@ -179,7 +188,15 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
       builder: (_) => _MergeTargetDialog(source: party, parties: others),
     );
     if (target == null || !mounted) return;
-    final count = await service.partyInteractionCount(party.id);
+    final int count;
+    try {
+      count = await service.partyInteractionCount(party.id);
+    } catch (error, stackTrace) {
+      logError('party_history_screen: merge count failed', error, stackTrace);
+      _message('Could not merge. Please try again.');
+      return;
+    }
+    if (!mounted) return;
     final ok = await _confirm(
       title: 'Merge into "${target.name}"?',
       body:
@@ -190,40 +207,89 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
     if (ok) await _merge(target);
   }
 
+  /// Shows [text] with an Undo action (#81). The messenger outlives this
+  /// screen, so Undo still works after it has closed.
+  void _offerUndo(String text, Future<void> Function() undo) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            try {
+              await undo();
+              say('Undone');
+            } on StateError catch (error, stackTrace) {
+              logError('party_history_screen: undo refused', error, stackTrace);
+              say(error.message);
+            } catch (error, stackTrace) {
+              logError('party_history_screen: undo failed', error, stackTrace);
+              say('Could not undo. Please try again.');
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _merge(Party target) async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
     _leaving = true;
     try {
-      await service.mergeParties(source: party.id, target: target.id);
-      _message('Merged into ${target.name}');
+      final record = await service.mergeParties(
+        source: party.id,
+        target: target.id,
+      );
+      _offerUndo('Merged into ${target.name}', () => service.undoMerge(record));
       if (mounted) _leave(target);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _merge failed', error, stackTrace);
       _leaving = false;
       _message('Could not merge. Please try again.');
     }
   }
 
   Future<void> _delete() async {
+    // Undo runs after this screen has closed: it must not touch the State.
+    final service = this.service;
+    final party = this.party;
     final int count;
     try {
       count = await service.partyInteractionCount(party.id);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _message('Could not delete. Please try again.');
       return;
     }
     final ok = await _confirm(
       title: 'Delete "${party.name}"?',
       body: count == 0
-          ? 'This party has no interactions. This cannot be undone.'
-          : 'This also deletes ${_interactions(count)}. This cannot be undone.',
+          ? 'This party has no interactions. You can undo this for a few '
+                'seconds.'
+          : 'This also deletes ${_interactions(count)}. You can undo this for '
+                'a few seconds.',
       action: count == 0 ? 'Delete party' : 'Delete party and $count',
     );
     if (!ok) return;
     _leaving = true;
     try {
-      await service.deleteParty(party.id);
-      _message('Deleted ${party.name}');
+      final archive = await service.deleteParty(party.id);
+      if (archive != null) {
+        _offerUndo(
+          'Deleted ${party.name}',
+          () => service.undoDeleteParty(archive),
+        );
+      } else {
+        _message('Deleted ${party.name}');
+      }
       if (mounted) _leave(null);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('party_history_screen: _delete failed', error, stackTrace);
       _leaving = false;
       _message('Could not delete. Please try again.');
     }
