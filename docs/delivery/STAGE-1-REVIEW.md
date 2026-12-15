@@ -242,3 +242,53 @@ and Navigator choices (#40). The open Stage 1 gaps are linked from that plan:
 - #8 dependencies: removed the unused `flutter_riverpod`, `go_router` and
   `cupertino_icons`, and refreshed the lockfile. Intentional holds are listed
   in `docs/DEPENDENCIES.md`.
+
+## Recording platform evidence (#73, #7)
+
+Platform acceptance in #7 is recorded as three kinds of evidence. Each one is
+recorded separately, because one kind doesn't prove another:
+
+| Evidence | What it proves | Typical command |
+|---|---|---|
+| **Build** | The app compiles and links for that target, unsigned | `flutter build windows --release`, `flutter build apk --debug`, `flutter build ios --simulator --no-codesign` |
+| **Runtime journey** | The app starts on that target and the core journey passes: record, edit, search, follow-up, reopen, against that platform's SQLite | `flutter test integration_test/core_journey_test.dart -d <device>` |
+| **Interactive picker** | The native PDF/JSON save and open dialogs save, cancel and report errors, and the files reopen | By hand on the target, with fictional data. The journey can't drive native dialogs |
+
+For each entry, record the commit, the host OS and version, the device or
+simulator (model, OS or API level), the Flutter and Xcode/SDK versions, the
+exact command, the result (test counts) and any gaps. A CI run counts as
+evidence: link the run and use the versions its `flutter --version` /
+`xcodebuild -version` steps print. Leave a target open in #7 until all three
+kinds are recorded for it.
+
+### What CI provides
+
+| Workflow | Trigger | Host (runner) | Build | Runtime journey |
+|---|---|---|---|---|
+| `Flutter validation` | Every pull request and push to `main` | ubuntu-latest | — (format check, analyze, unit and widget tests) | — |
+| `Flutter validation` | Same | macos-15 | macOS debug (via the test) | macOS desktop, native SQLite with FTS4 fallback |
+| `Flutter validation` | Same | ubuntu-latest + xvfb | Linux debug (via the test) | Linux desktop, FFI/FTS5 |
+| `Flutter validation` | Same | ubuntu-latest | Wasm web demo, statically checked | — (no browser run) |
+| `Platform matrix` | Manual (`workflow_dispatch`) or the `platform-matrix` PR label | windows-latest | Windows release, unsigned | Windows desktop, FFI |
+| `Platform matrix` | Same | macos-15 | macOS debug, ad hoc signed | macOS desktop |
+| `Platform matrix` | Same | ubuntu-latest + xvfb | Linux release bundle | Linux desktop |
+| `Platform matrix` | Same | ubuntu-latest + KVM | Android debug APK | Fresh x86_64 `google_apis` emulator, API 34 and API 35 (`pixel_6` profile) |
+| `Platform matrix` | Same | macos-15 | iOS simulator app, no code signing | Fresh iPhone simulator on the newest iOS runtime the active Xcode supports |
+
+The `Platform matrix` uploads its builds as artifacts kept for 3 days. It reads
+no secrets and never signs, releases, uploads to a store or deploys. Signed
+builds come only from `release.yml` and `frk`.
+
+CI doesn't provide, and these still need a suitable host or a disposable device:
+
+- interactive picker evidence on any target;
+- iPad layouts, rotation and the iPhone Duo closed, open and transition
+  scenarios (#56);
+- physical Android or iOS devices, Windows on ARM and Linux on ARM;
+- a browser run of the web demo (the CI check is static).
+
+The macOS integration job had been commented out of `Flutter validation` in
+b7a3183 with no failure on record. Every completed run before that had passed
+in 2 to 4 minutes, and the only runs that didn't pass were cancelled by a newer
+push. It's re-enabled because the repository is public, so macOS minutes are
+free.

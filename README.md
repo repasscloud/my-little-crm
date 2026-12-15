@@ -67,11 +67,18 @@ whole message is `release` to `main`:
 git commit --allow-empty -m release && git push origin main
 ```
 
-GitHub Actions builds all three platforms and creates release `v<version>`.
+GitHub Actions (`release.yml`) builds all three platforms and creates release
+`v<version>`. It holds the signing secrets, notarizes macOS and publishes the
+web demo. It doesn't run `flutter analyze` or the tests itself: `Flutter
+validation` has already run them on that commit's pull request and on `main`.
 
 **To release locally** (signed APK + Google Play AAB), use `frk` from
-flutter-release-kit. It's the same tool and the same steps as in every other
-app:
+[flutter-release-kit](https://github.com/repasscloud/flutter-release-kit).
+It's the same tool and the same steps as in every other app. It reads
+[`release.yaml`](release.yaml), runs `flutter analyze` and `flutter test`
+first, builds and checks the signed files in `dist/vX.Y.Z/`, and makes the
+release commit and tag. It never pushes or uploads anything: you push, and you
+upload the AAB to Google Play by hand.
 
 ```sh
 frk release v1.2.0 android --dry-run   # rehearse
@@ -79,8 +86,8 @@ frk release v1.2.0 android             # dist/v1.2.0/, release commit + tag
 git push origin main v1.2.0
 ```
 
-See the [release guide](docs/ANDROID-RELEASE.md) and
-`~/Developer/flutter-release-kit/doc/RELEASING.md`.
+See the [release guide](docs/ANDROID-RELEASE.md) and flutter-release-kit's
+[RELEASING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md).
 
 ## Stage 1 workflow
 
@@ -125,13 +132,20 @@ flutter build macos --debug
 
 ## Continuous integration
 
-Pull requests run the `Flutter validation` workflow. Configure branch
-protection to require both of its checks before merging:
+The `Flutter validation` workflow runs on every pull request and on every push
+to `main`. Configure branch protection to require its checks before merging:
 
-- `Flutter validation / Analyze and unit tests`
+- `Flutter validation / Analyze and unit tests` (format check, `flutter analyze`, `flutter test`)
 - `Flutter validation / macOS integration`
 - `Flutter validation / Linux integration`
 - `Flutter validation / Web demo (Wasm)` (uploads the demo site as an artifact)
+
+The `Platform matrix` workflow is the wider, unsigned check: Windows, macOS,
+Linux, an Android emulator (API 34 and 35) and an iOS simulator each build the
+app and run the integration journey. It's manual, so it doesn't slow every
+pull request. Run it from the Actions tab or with
+`gh workflow run platform-matrix.yml --ref main`, or add the `platform-matrix`
+label to a pull request. It uses no secrets and publishes nothing.
 
 The large-ledger benchmark is not part of CI; run it with
 `flutter test tool/benchmark/ledger_benchmark_test.dart`.

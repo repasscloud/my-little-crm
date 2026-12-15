@@ -1,16 +1,23 @@
 name: Flutter validation
 
+# Fast checks on every pull request and on every push to main, so a direct
+# push or a merge result that breaks the build shows up on main too. The
+# manual, wider platform matrix (Windows, Android emulator, iOS simulator) is
+# platform-matrix.yml.
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same PR supersedes the running validation.
+# A newer push to the same PR supersedes the running validation. Runs on main
+# are never cancelled, so every commit on main keeps its own result.
 concurrency:
-  group: flutter-validation-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: flutter-validation-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze-and-test:
@@ -26,25 +33,31 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test integration_test
       - run: flutter analyze
       - run: flutter test
 
   # Native SQLite (FTS4/FTS5 as shipped on macOS) through the real app build.
-  # macos-integration:
-  #   name: macOS integration
-  #   runs-on: macos-15
-  #   timeout-minutes: 30
-  #   steps:
-  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  #     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-  #       with:
-  #         # Match the SDK used for local and native acceptance.
-  #         flutter-version: '3.47.9'
-  #         channel: stable
-  #         cache: true
-  #     - run: flutter config --enable-macos-desktop
-  #     - run: flutter pub get
-  #     - run: flutter test integration_test/core_journey_test.dart -d macos
+  # Commented out in b7a3183 with no failure on record: every completed run
+  # before that passed in 2-4 minutes, and the only non-passing runs were
+  # cancelled by a newer push. The repository is public, so macOS minutes are
+  # free. Unsigned: the Debug configuration signs ad hoc ("-").
+  macos-integration:
+    name: macOS integration
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          # Match the SDK used for local and native acceptance.
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get
+      - run: flutter test integration_test/core_journey_test.dart -d macos
 
   # The same journey on the Linux desktop build, which uses the FFI/FTS5 path.
   linux-integration:
