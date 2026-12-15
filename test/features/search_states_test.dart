@@ -65,10 +65,17 @@ class _CountingParties implements PartyRepository {
   @override
   Future<Party> rename(PartyId id, String name) => _inner.rename(id, name);
   @override
-  Future<void> merge({required PartyId source, required PartyId target}) =>
-      _inner.merge(source: source, target: target);
+  Future<MergeRecord> merge({
+    required PartyId source,
+    required PartyId target,
+  }) => _inner.merge(source: source, target: target);
   @override
-  Future<void> delete(PartyId id) => _inner.delete(id);
+  Future<void> unmerge(MergeRecord record) => _inner.unmerge(record);
+  @override
+  Future<PartyArchive?> delete(PartyId id) => _inner.delete(id);
+  @override
+  Future<void> restoreArchive(PartyArchive archive) =>
+      _inner.restoreArchive(archive);
 }
 
 SearchEntry _entry(String summary) => SearchEntry(

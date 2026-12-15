@@ -6,6 +6,7 @@ import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import '../interactions/interaction_editor.dart';
+import '../../core/log.dart';
 
 enum _Status { initial, loading, results, noMatches, cleared, error }
 
@@ -125,7 +126,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page.length == size;
         _loadingMore = _loadMoreFailed = _refreshing = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('search_screen: search failed', error, stackTrace);
       if (!mounted || generation != _generation) return;
       setState(() {
         _entries.clear();
@@ -158,7 +160,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page.length == widget.pageSize;
         _loadingMore = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('search_screen: load more failed', error, stackTrace);
       if (!mounted || generation != _generation) return;
       setState(() {
         _loadingMore = false;

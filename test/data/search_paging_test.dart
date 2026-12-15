@@ -161,14 +161,14 @@ void main() {
         'CASE-1',
         limit: null,
       )).map((e) => e.interaction.id),
-      ['newer', for (var i = 0; i < 7; i++) 't$i'],
-      reason: 'memory search matches summaries only',
+      _expected,
+      reason: 'memory search matches references like SQLite (A1 #97)',
     );
     expect(
       await _pageThrough(
         (after) => interactions.search('case-1', limit: 3, after: after),
       ),
-      ['newer', for (var i = 0; i < 7; i++) 't$i'],
+      _expected,
     );
     final exact = await interactions.search('support call');
     expect(exact.map((e) => (e.interaction.id, e.rank)), [
