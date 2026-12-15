@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:iphone_duo/iphone_duo.dart';
 
 import 'core/clock.dart';
 import 'core/date_format.dart';
@@ -45,10 +46,16 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff315dce)),
       useMaterial3: true,
     ),
-    builder: (context, child) => DateFormatScope(
-      clock: service.clock,
-      locale: widget.dateLocale,
-      child: widget.demo ? DemoBanner(child: child!) : child!,
+    // DuoScope reads the window's insets (and, on the iPhone Duo, where iOS
+    // puts the status bar) once above everything else (#65). The app sets
+    // no orientation lock of its own, and DuoScope must not add one.
+    builder: (context, child) => DuoScope(
+      lockPhonesUpright: false,
+      child: DateFormatScope(
+        clock: service.clock,
+        locale: widget.dateLocale,
+        child: widget.demo ? DemoBanner(child: child!) : child!,
+      ),
     ),
     home: AppShell(service: service),
   );

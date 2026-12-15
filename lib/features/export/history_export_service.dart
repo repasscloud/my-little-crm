@@ -9,7 +9,9 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../core/clock.dart';
 import '../../core/date_format.dart';
 import '../../domain/crm_service.dart';
+import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import 'export_file_names.dart';
 
 class ExportDocument {
   const ExportDocument(this.name, this.bytes);
@@ -18,37 +20,63 @@ class ExportDocument {
   String get content => utf8.decode(bytes);
 }
 
+/// Lays out a PDF from prepared text; [HistoryExportService.renderInBackground]
+/// unless a test swaps it.
+typedef PdfRenderer = Future<Uint8List> Function(PdfRenderJob job);
+
+/// Everything a background isolate needs to lay out a PDF.
+typedef PdfRenderJob = ({
+  ByteData font,
+  ByteData boldFont,
+  List<PdfPartySection> sections,
+  String generatedAt,
+  bool contents,
+});
+
 class HistoryExportService {
   const HistoryExportService(
     this.service, {
-    this.clock = const SystemClock(),
+    this._clock,
     this.dateFormat,
+    this.renderer = renderInBackground,
   });
 
-  /// Formats dates in PDF reports; without one, ISO 8601 UTC is used.
+  /// The JSON `format` of a one-party export (#86). It is deliberately not
+  /// [LedgerSnapshot.format]: a one-party file cannot be imported.
+  static const partyHistoryFormat = 'my-little-crm-party-history';
+  static const partyHistoryFormatVersion = 1;
+
+  final Clock? _clock;
+
+  /// The clock for "Generated" and file names: the one given, otherwise the
+  /// service's, so exports agree with the rest of the app (#86).
+  Clock get clock => _clock ?? service.clock;
+
+  /// Formats dates in PDF reports; without one, en_US is used.
   final AppDateFormat? dateFormat;
+
+  /// Lays out the PDF; off the UI thread by default.
+  final PdfRenderer renderer;
 
   /// A date and time for the PDF, in the user's locale when the bundled font
   /// can draw it, otherwise in en_US (e.g. Japanese 年/月/日 have no glyphs).
   @visibleForTesting
-  String pdfDateTime(DateTime value) => _pdfSafe(
-    (format) => format.fullDateTime(value),
-    () => value.toUtc().toIso8601String(),
-  );
+  String pdfDateTime(DateTime value) =>
+      _pdfSafe((format) => format.fullDateTime(value));
 
   /// A day-only date for the PDF, with the same font fallback.
   @visibleForTesting
-  String pdfDate(DateTime value) => _pdfSafe(
-    (format) => format.fullDate(value),
-    () => value.toUtc().toIso8601String(),
-  );
+  String pdfDate(DateTime value) =>
+      _pdfSafe((format) => format.fullDate(value));
 
-  String _pdfSafe(
-    String Function(AppDateFormat format) render,
-    String Function() noFormat,
-  ) {
-    final format = dateFormat;
-    if (format == null) return noFormat();
+  String _pdfSafe(String Function(AppDateFormat format) render) {
+    final format =
+        dateFormat ??
+        AppDateFormat(
+          locale: 'en_US',
+          use24HourFormat: false,
+          now: clock.now(),
+        );
     final localized = render(format);
     if (_isPdfTextSupported(localized)) return localized;
     return render(
@@ -119,56 +147,49 @@ class HistoryExportService {
     (0xfffc, 0xfffd),
   ];
   final CrmService service;
-  final Clock clock;
 
+  /// One party's history as JSON (#86). Each interaction is written exactly
+  /// as "Export everything" writes it ([LedgerSnapshot.interactionToJson]),
+  /// so follow-up `hasTime` survives. `schemaVersion` is kept from the first
+  /// version of this file for readers that check it. See
+  /// docs/EXPORT-FORMATS.md.
   Future<ExportDocument> exportJson(PartyId partyId) async {
     final party = await _party(partyId);
     final items = await _history(partyId);
+    final now = clock.now();
     final content = const JsonEncoder.withIndent('  ').convert({
+      'format': partyHistoryFormat,
+      'formatVersion': partyHistoryFormatVersion,
       'schemaVersion': 1,
-      'generatedAt': clock.now().toUtc().toIso8601String(),
+      'encrypted': false,
+      'generatedAt': now.toUtc().toIso8601String(),
       'party': {'id': party.id, 'name': party.name},
-      'interactions': items
-          .map(
-            (i) => {
-              'id': i.id,
-              'partyId': i.partyId,
-              'timestamp': i.timestamp.toUtc().toIso8601String(),
-              'createdAt': i.createdAt.toUtc().toIso8601String(),
-              'method': i.method.name,
-              'contactName': i.contactName,
-              'summary': i.summary,
-              'referenceNumbers': i.referenceNumbers,
-              'commitment': i.commitment,
-              'followUp': i.followUp == null
-                  ? null
-                  : {
-                      'dueAt': i.followUp!.dueAt.toUtc().toIso8601String(),
-                      'status': i.followUp!.status.name,
-                    },
-            },
-          )
-          .toList(),
+      'interactions': [
+        for (final i in items) LedgerSnapshot.interactionToJson(i),
+      ],
     });
     return ExportDocument(
-      'party-history.json',
+      partyHistoryFileName(party.name, now, 'json'),
       Uint8List.fromList(utf8.encode(content)),
     );
   }
 
+  /// One party's history as a PDF, laid out off the UI thread like the
+  /// ledger report (#86).
   Future<ExportDocument> exportPdf(PartyId partyId) async {
     final party = await _party(partyId);
     final section = partySection(party, await _history(partyId));
     _ensurePdfTextIsSupported([section]);
+    final now = clock.now();
     final (regular, bold) = await _loadFonts();
-    final bytes = await renderPdf(
+    final bytes = await renderer((
       font: regular,
       boldFont: bold,
       sections: [section],
-      generatedAt: clock.now().toUtc().toIso8601String(),
+      generatedAt: pdfDateTime(now),
       contents: false,
-    );
-    return ExportDocument('party-history.pdf', bytes);
+    ));
+    return ExportDocument(partyHistoryFileName(party.name, now, 'pdf'), bytes);
   }
 
   /// Every party (ordered by name) with its full history, each starting on a
@@ -181,43 +202,32 @@ class HistoryExportService {
     final snapshot = await service.snapshot();
     final sections = ledgerSections(snapshot.parties, snapshot.interactions);
     _ensurePdfTextIsSupported(sections, nameParties: true);
-    final generatedAt = snapshot.generatedAt.toUtc().toIso8601String();
     final (regular, bold) = await _loadFonts();
-    final bytes = await _renderOffThread(regular, bold, sections, generatedAt);
+    final bytes = await renderer((
+      font: regular,
+      boldFont: bold,
+      sections: sections,
+      generatedAt: pdfDateTime(snapshot.generatedAt),
+      contents: true,
+    ));
     return ExportDocument(
-      'my-little-crm-report-${generatedAt.substring(0, 10)}.pdf',
+      'my-little-crm-report-${exportFileDate(snapshot.generatedAt)}.pdf',
       bytes,
     );
   }
 
-  // Off the UI thread on native (a background isolate); inline on the web,
-  // which has no isolates (#30). Static so only these arguments are sent.
-  static Future<Uint8List> _renderOffThread(
-    ByteData font,
-    ByteData boldFont,
-    List<PdfPartySection> sections,
-    String generatedAt,
-  ) => compute(_renderLedgerJob, (
-    font: font,
-    boldFont: boldFont,
-    sections: sections,
-    generatedAt: generatedAt,
-  ), debugLabel: 'ledger-pdf');
+  /// Lays out [job] off the UI thread on native (a background isolate);
+  /// inline on the web, which has no isolates (#30). Static so only the job
+  /// is sent.
+  static Future<Uint8List> renderInBackground(PdfRenderJob job) =>
+      compute(_renderJob, job, debugLabel: 'history-pdf');
 
-  static Future<Uint8List> _renderLedgerJob(
-    ({
-      ByteData font,
-      ByteData boldFont,
-      List<PdfPartySection> sections,
-      String generatedAt,
-    })
-    job,
-  ) async => renderPdf(
+  static Future<Uint8List> _renderJob(PdfRenderJob job) => renderPdf(
     font: job.font,
     boldFont: job.boldFont,
     sections: job.sections,
     generatedAt: job.generatedAt,
-    contents: true,
+    contents: job.contents,
   );
 
   /// One section per party, ordered by name; each history oldest first.
@@ -265,7 +275,7 @@ class HistoryExportService {
   ) => PdfPartySection(party.name, [
     for (final i in items)
       PdfEntry(
-        heading: '${pdfDateTime(i.timestamp)} - ${i.method.name}',
+        heading: '${pdfDateTime(i.timestamp)} - ${i.method.label}',
         summary: i.summary,
         contact: i.contactName == null
             ? null
@@ -280,8 +290,10 @@ class HistoryExportService {
             ? null
             : PdfField(
                 'Follow-up',
-                '${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.name})',
+                '${i.followUp!.hasTime ? pdfDateTime(i.followUp!.dueAt) : pdfDate(i.followUp!.dueAt)} (${i.followUp!.status.label})',
               ),
+        // Record and Created stay machine-precise (ID, ISO 8601 UTC) so a
+        // printed entry can be matched to the JSON export exactly.
         record: PdfField('Record', i.id),
         created: PdfField('Created', i.createdAt.toUtc().toIso8601String()),
       ),
@@ -373,12 +385,13 @@ class HistoryExportService {
     String generatedAt, {
     String? anchor,
   }) => [
+    // The anchor wraps the whole header: a header with a child instead of
+    // text skips the heading style and printed the name at body size.
     anchor == null
         ? pw.Header(level: 0, text: section.name)
-        : pw.Header(
-            level: 0,
-            title: section.name,
-            child: pw.Anchor(name: anchor, child: pw.Text(section.name)),
+        : pw.Anchor(
+            name: anchor,
+            child: pw.Header(level: 0, text: section.name),
           ),
     pw.Paragraph(text: 'Generated $generatedAt'),
     if (section.entries.isEmpty)

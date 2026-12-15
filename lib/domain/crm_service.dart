@@ -198,9 +198,9 @@ class CrmService {
   /// (#74).
   ///
   /// When [expected] is given (the open follow-up as the caller saw it), it
-  /// refuses with [FollowUpConflict] if the follow-up has changed since.
-  /// Without it, completing an already completed follow-up (or a record
-  /// without one) changes nothing, and a deleted record throws
+  /// refuses with [FollowUpConflict] if the follow-up has changed since
+  /// (#82). Without it, completing an already completed follow-up (or a
+  /// record without one) changes nothing, and a deleted record throws
   /// [FollowUpConflict].
   Future<void> completeFollowUp(InteractionId id, {FollowUp? expected}) async {
     if (expected != null) {
@@ -247,8 +247,23 @@ class CrmService {
   Future<List<Interaction>> recentlyCompletedFollowUps({int limit = 20}) =>
       interactions.completedFollowUps(limit: limit);
 
-  Future<List<Interaction>> searchInteractions(String query) =>
-      interactions.search(query);
+  /// Every match, best first.
+  Future<List<Interaction>> searchInteractions(String query) async => [
+    for (final entry in await interactions.search(query, limit: null))
+      entry.interaction,
+  ];
+
+  /// One page of matches joined with their party (the search screen, #69).
+  Future<List<SearchEntry>> searchPage(
+    String query, {
+    int limit = 50,
+    SearchCursor? after,
+  }) => interactions.search(query, limit: limit, after: after);
+
+  /// The party list: each party with its interaction count and last contact,
+  /// filtered by folded name (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) =>
+      parties.summaries(filter: filter);
   Future<List<Interaction>> partyHistory(PartyId partyId) =>
       interactions.forParty(partyId);
   Future<List<Interaction>> outstandingFollowUps() =>

@@ -56,8 +56,17 @@ class AppDatabase {
 
   /// A private, throwaway database that is never written to disk or browser
   /// storage: tests, and the demo (#30).
-  static Future<AppDatabase> inMemory() async {
-    final database = await platform.openMemoryDatabase();
+  static Future<AppDatabase> inMemory() async =>
+      _memory(await platform.openMemoryDatabase());
+
+  /// An in-memory database used through [wrap], such as a wrapper that
+  /// counts the queries a feature runs.
+  @visibleForTesting
+  static Future<AppDatabase> debugInMemory(
+    Database Function(Database database) wrap,
+  ) async => _memory(wrap(await platform.openMemoryDatabase()));
+
+  static Future<AppDatabase> _memory(Database database) async {
     try {
       await _createSchema(database);
       await database.execute('PRAGMA foreign_keys = ON');
@@ -227,6 +236,37 @@ class AppDatabase {
       orderBy: 'name COLLATE NOCASE',
     )).map(_party),
   );
+
+  /// Every party whose folded name contains [filter], with its interaction
+  /// count and latest interaction time, in one grouped query (#88).
+  Future<List<PartySummary>> partySummaries({String filter = ''}) async {
+    final folded = filter.trim().toLowerCase();
+    final rows = await _database.rawQuery(
+      '''SELECT p.id, p.name, COUNT(i.id) AS interaction_count,
+        MAX(i.timestamp) AS last_contact
+      FROM parties p LEFT JOIN interactions i ON i.party_id = p.id
+      ${folded.isEmpty ? '' : "WHERE p.name_search LIKE ? ESCAPE '\\'"}
+      GROUP BY p.id
+      ORDER BY p.name COLLATE NOCASE, p.id''',
+      [if (folded.isNotEmpty) '%${_escapeLike(folded)}%'],
+    );
+    return [
+      for (final row in rows)
+        PartySummary(
+          party: Party(id: row['id']! as String, name: row['name']! as String),
+          interactionCount: row['interaction_count']! as int,
+          lastContact: row['last_contact'] == null
+              ? null
+              : DateTime.parse(row['last_contact']! as String).toUtc(),
+        ),
+    ];
+  }
+
+  /// Makes `%`, `_` and `\` literal in a `LIKE … ESCAPE '\'` pattern.
+  static String _escapeLike(String value) => value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('%', '\\%')
+      .replaceAll('_', '\\_');
 
   Future<Party> restoreParty(Party party) async {
     await _insertParty(party, _database);
@@ -726,53 +766,89 @@ class AppDatabase {
       ) ==
       1;
 
-  Future<List<Interaction>> searchInteractions(String query) async {
-    if (query.trim().isEmpty) return [];
-    final escaped = query
-        .trim()
-        .toLowerCase()
-        .replaceAll('\\', '\\\\')
-        .replaceAll('%', '\\%')
-        .replaceAll('_', '\\_');
-    final like = '%$escaped%';
-    // Inspect the persisted virtual table: reopening must keep its query dialect
-    // even if this device also supports another FTS module.
-    final schema = await _database.rawQuery(
-      "SELECT sql FROM sqlite_master WHERE name = 'interaction_search'",
-    );
-    final usesFts4 = RegExp(
-      r'USING\s+fts4\b',
-      caseSensitive: false,
-    ).hasMatch(schema.single['sql'] as String);
+  /// Every match, best first (see [searchEntries]).
+  Future<List<Interaction>> searchInteractions(String query) async => [
+    for (final entry in await searchEntries(query, limit: null))
+      entry.interaction,
+  ];
+
+  /// One page of matches joined with their party name, ordered by rank, then
+  /// newest first, then by ID, and continuing strictly after [after] (#69).
+  /// A null [limit] returns every match.
+  Future<List<SearchEntry>> searchEntries(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) async {
+    final folded = query.trim().toLowerCase();
+    if (folded.isEmpty) return [];
+    final like = '%${_escapeLike(folded)}%';
+    final usesFts4 = await _usesFts4();
     final tokens = RegExp(r'[\p{L}\p{N}]+', unicode: true)
         .allMatches(query)
         .map((m) => usesFts4 ? '"${m.group(0)}*"' : '"${m.group(0)}"*')
         .join(' AND ');
-    return _load(
-      await _database.rawQuery(
-        '''SELECT DISTINCT i.* FROM interactions i
-      JOIN parties p ON p.id = i.party_id LEFT JOIN interaction_references r ON r.interaction_id = i.id
-      WHERE i.id IN (SELECT id FROM interaction_search WHERE summary MATCH ?)
-      OR i.summary_search LIKE ? ESCAPE '\\' OR p.name_search LIKE ? ESCAPE '\\' OR i.contact_name_search LIKE ? ESCAPE '\\' OR r.value_search LIKE ? ESCAPE '\\'
-      ORDER BY CASE
-        WHEN EXISTS (SELECT 1 FROM interaction_references exact_ref
-          WHERE exact_ref.interaction_id = i.id AND exact_ref.value_search = ?) THEN 0
-        WHEN p.name_search = ? OR i.contact_name_search = ? OR i.summary_search = ? THEN 1
-        ELSE 2 END, i.timestamp DESC, i.id''',
-        [
-          tokens.isEmpty ? '""' : tokens,
-          like,
-          like,
-          like,
-          like,
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
-          query.trim().toLowerCase(),
+    final rows = await _database.rawQuery(
+      '''SELECT * FROM (
+        SELECT i.*, p.name AS party_name, CASE
+          WHEN EXISTS (SELECT 1 FROM interaction_references exact_ref
+            WHERE exact_ref.interaction_id = i.id AND exact_ref.value_search = ?) THEN 0
+          WHEN p.name_search = ? OR i.contact_name_search = ? OR i.summary_search = ? THEN 1
+          ELSE 2 END AS search_rank
+        FROM interactions i JOIN parties p ON p.id = i.party_id
+        WHERE i.id IN (SELECT id FROM interaction_search WHERE summary MATCH ?)
+        OR i.summary_search LIKE ? ESCAPE '\\' OR p.name_search LIKE ? ESCAPE '\\'
+        OR i.contact_name_search LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM interaction_references r
+          WHERE r.interaction_id = i.id AND r.value_search LIKE ? ESCAPE '\\'))
+      ${after == null ? '' : 'WHERE search_rank > ? OR (search_rank = ? AND (timestamp < ? OR (timestamp = ? AND id > ?)))'}
+      ORDER BY search_rank, timestamp DESC, id
+      LIMIT ?''',
+      [
+        folded,
+        folded,
+        folded,
+        folded,
+        tokens.isEmpty ? '""' : tokens,
+        like,
+        like,
+        like,
+        like,
+        if (after != null) ...[
+          after.rank,
+          after.rank,
+          _utc(after.timestamp),
+          _utc(after.timestamp),
+          after.id,
         ],
-      ),
+        limit ?? -1, // SQLite treats a negative limit as no limit.
+      ],
     );
+    final items = await _load(rows);
+    return [
+      for (var index = 0; index < rows.length; index++)
+        SearchEntry(
+          party: Party(
+            id: items[index].partyId,
+            name: rows[index]['party_name']! as String,
+          ),
+          interaction: items[index],
+          rank: rows[index]['search_rank']! as int,
+        ),
+    ];
   }
+
+  bool? _fts4;
+
+  /// Inspects the persisted virtual table once: reopening must keep its query
+  /// dialect even if this device also supports another FTS module.
+  Future<bool> _usesFts4() async =>
+      _fts4 ??= RegExp(r'USING\s+fts4\b', caseSensitive: false).hasMatch(
+        (await _database.rawQuery(
+              "SELECT sql FROM sqlite_master WHERE name = 'interaction_search'",
+            )).single['sql']!
+            as String,
+      );
 
   /// Builds interactions from rows, loading all their references in batched
   /// queries instead of one query per row.

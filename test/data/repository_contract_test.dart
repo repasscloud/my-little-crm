@@ -157,7 +157,7 @@ void main() {
         });
 
         Future<List<String>> ids(String query) async =>
-            (await r.items.search(query)).map((i) => i.id).toList();
+            (await r.items.search(query)).map((e) => e.interaction.id).toList();
 
         test('matches summary, party, contact and references', () async {
           expect(await ids('premium'), ['old']);
@@ -266,7 +266,7 @@ void main() {
           );
           expect((await r.parties.get('p'))!.name, 'P');
           expect((await r.items.get('a'))!.referenceNumbers, ['R-1']);
-          expect((await r.items.search('R-1')).single.id, 'a');
+          expect((await r.items.search('R-1')).single.interaction.id, 'a');
         });
       });
 

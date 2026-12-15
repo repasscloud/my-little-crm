@@ -5,6 +5,27 @@ enum CommunicationMethod { phone, email, sms, letter, chat, other }
 
 enum FollowUpStatus { open, completed }
 
+/// The one place a method's name is turned into text for people (#85): the
+/// editor, lists, search and both PDFs. JSON and the database keep [Enum.name].
+extension CommunicationMethodLabel on CommunicationMethod {
+  String get label => switch (this) {
+    CommunicationMethod.phone => 'Phone',
+    CommunicationMethod.email => 'Email',
+    CommunicationMethod.sms => 'SMS',
+    CommunicationMethod.letter => 'Letter',
+    CommunicationMethod.chat => 'Chat',
+    CommunicationMethod.other => 'Other',
+  };
+}
+
+/// A follow-up status as text for people (#85); storage keeps [Enum.name].
+extension FollowUpStatusLabel on FollowUpStatus {
+  String get label => switch (this) {
+    FollowUpStatus.open => 'Open',
+    FollowUpStatus.completed => 'Completed',
+  };
+}
+
 /// Where an open follow-up sits relative to "now" (#34).
 enum FollowUpUrgency { overdue, today, upcoming }
 
@@ -23,6 +44,19 @@ class Party {
     name: name ?? this.name,
     createdAt: createdAt ?? this.createdAt,
   );
+}
+
+/// A party with its interaction count and latest interaction time, as the
+/// party list shows them (#88). [lastContact] is null for an empty party.
+class PartySummary {
+  const PartySummary({
+    required this.party,
+    required this.interactionCount,
+    this.lastContact,
+  });
+  final Party party;
+  final int interactionCount;
+  final DateTime? lastContact;
 }
 
 class FollowUp {
@@ -127,6 +161,35 @@ class RecentCursor {
   RecentCursor.after(Interaction last)
     : timestamp = last.timestamp,
       id = last.id;
+  final DateTime timestamp;
+  final InteractionId id;
+}
+
+/// A search match joined with its party, so result rows never look the party
+/// up one at a time (#69). [rank] is 0 for an exact reference match, 1 for an
+/// exact party, contact or summary match and 2 for any other match.
+class SearchEntry extends InteractionEntry {
+  const SearchEntry({
+    required super.party,
+    required super.interaction,
+    required this.rank,
+  });
+  final int rank;
+}
+
+/// Keyset position for paging search results, which are ordered by rank,
+/// then newest first, then by ID so ties never repeat or skip across pages.
+class SearchCursor {
+  const SearchCursor({
+    required this.rank,
+    required this.timestamp,
+    required this.id,
+  });
+  SearchCursor.after(SearchEntry last)
+    : rank = last.rank,
+      timestamp = last.interaction.timestamp,
+      id = last.interaction.id;
+  final int rank;
   final DateTime timestamp;
   final InteractionId id;
 }

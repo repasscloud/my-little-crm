@@ -9,6 +9,10 @@ abstract interface class PartyRepository {
   Future<Party?> get(PartyId id);
   Future<List<Party>> list();
 
+  /// Parties whose Unicode-folded name contains [filter], by name, each with
+  /// its interaction count and last contact (#88).
+  Future<List<PartySummary>> summaries({String filter = ''});
+
   /// Inserts a party with a known ID (used by ledger import).
   Future<Party> restore(Party party);
 
@@ -49,7 +53,16 @@ abstract interface class InteractionRepository {
   /// Saves every item atomically where the store supports transactions.
   Future<void> saveAll(List<Interaction> values);
   Future<Interaction?> get(InteractionId id);
-  Future<List<Interaction>> search(String query);
+
+  /// Matches joined with their party, best first: exact reference, then exact
+  /// party, contact or summary, then any other match; newest first and by ID
+  /// within a rank. Pages continue strictly after [after]; a null [limit]
+  /// returns every match.
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  });
   Future<List<Interaction>> forParty(PartyId partyId);
   Future<List<Interaction>> openFollowUps();
 
@@ -182,6 +195,29 @@ class MemoryPartyRepository implements PartyRepository {
   }
 
   @override
+  Future<List<PartySummary>> summaries({String filter = ''}) async {
+    final folded = filter.trim().toLowerCase();
+    final interactions = _interactions?._items.values ?? const <Interaction>[];
+    return [
+      for (final party in await list())
+        if (party.name.toLowerCase().contains(folded))
+          _summary(party, interactions.where((i) => i.partyId == party.id)),
+    ];
+  }
+
+  static PartySummary _summary(Party party, Iterable<Interaction> items) =>
+      PartySummary(
+        party: party,
+        interactionCount: items.length,
+        lastContact: items
+            .map((i) => i.timestamp)
+            .fold<DateTime?>(
+              null,
+              (latest, t) => latest == null || t.isAfter(latest) ? t : latest,
+            ),
+      );
+
+  @override
   Future<Party> rename(PartyId id, String name) async {
     final trimmed = name.trim();
     final current = _items[id] ?? (throw StateError('Party no longer exists'));
@@ -295,43 +331,53 @@ class MemoryInteractionRepository implements InteractionRepository {
         : value.copyWith(createdAt: existing.createdAt);
   }
 
-  /// Matches summary, party name, contact name and references like SQLite,
-  /// ranked by exact reference, then exact party/contact/summary, then newest
-  /// and ID.
+  /// Matches summary, party name, contact name and references like SQLite
+  /// (A1 #97), ranked by exact reference, then exact party/contact/summary,
+  /// then newest and ID, and paged like SQLite (D1 #69).
   @override
-  Future<List<Interaction>> search(String query) async {
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) async {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return [];
     final words = _words(q);
-    final ranked = <(int, Interaction)>[];
+    final matches = <SearchEntry>[];
     for (final item in _items.values) {
-      final party = (await parties?.get(item.partyId))?.name.toLowerCase();
+      final party =
+          await parties?.get(item.partyId) ??
+          Party(id: item.partyId, name: item.partyId);
+      final partyName = party.name.toLowerCase();
       final summary = item.summary.toLowerCase();
       final contact = item.contactName?.toLowerCase();
       final references = item.referenceNumbers.map((r) => r.toLowerCase());
       final summaryWords = _words(summary);
-      final matches =
+      final found =
           summary.contains(q) ||
-          (party?.contains(q) ?? false) ||
+          partyName.contains(q) ||
           (contact?.contains(q) ?? false) ||
           references.any((r) => r.contains(q)) ||
           (words.isNotEmpty &&
               words.every((w) => summaryWords.any((s) => s.startsWith(w))));
-      if (!matches) continue;
-      final rank = references.contains(q)
-          ? 0
-          : party == q || contact == q || summary == q
-          ? 1
-          : 2;
-      ranked.add((rank, item));
+      if (!found) continue;
+      matches.add(
+        SearchEntry(
+          party: party,
+          interaction: item,
+          rank: references.contains(q)
+              ? 0
+              : partyName == q || contact == q || summary == q
+              ? 1
+              : 2,
+        ),
+      );
     }
-    ranked.sort((a, b) {
-      final byRank = a.$1.compareTo(b.$1);
-      if (byRank != 0) return byRank;
-      final byTime = b.$2.timestamp.compareTo(a.$2.timestamp);
-      return byTime != 0 ? byTime : a.$2.id.compareTo(b.$2.id);
-    });
-    return [for (final (_, item) in ranked) item];
+    matches.sort((a, b) => _searchOrder(SearchCursor.after(a), b));
+    final page = after == null
+        ? matches
+        : matches.where((e) => _searchOrder(after, e) < 0);
+    return (limit == null ? page : page.take(limit)).toList();
   }
 
   static List<String> _words(String text) => [
@@ -405,6 +451,14 @@ class MemoryInteractionRepository implements InteractionRepository {
           interaction: item,
         ),
     ];
+  }
+
+  /// Negative when [b] comes after the position [a].
+  static int _searchOrder(SearchCursor a, SearchEntry b) {
+    final byRank = a.rank.compareTo(b.rank);
+    if (byRank != 0) return byRank;
+    final byTime = b.interaction.timestamp.compareTo(a.timestamp);
+    return byTime != 0 ? byTime : a.id.compareTo(b.interaction.id);
   }
 
   static int _newestFirst(Interaction a, Interaction b) {

@@ -79,29 +79,35 @@ class _EditorRoute extends PopupRoute<void> {
           ),
         );
       }
+      final sides = MediaQuery.paddingOf(context);
       return MediaQuery.removePadding(
         context: context,
         removeTop: true,
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: AnimatedBuilder(
-            animation: animation,
-            // Slides by the sheet's own height, so a drag tracks the finger.
-            builder: (context, sheet) => FractionalTranslation(
-              translation: Offset(0, 1 - animation.value),
-              child: sheet,
-            ),
-            child: Semantics(
-              scopesRoute: true,
-              namesRoute: true,
-              explicitChildNodes: true,
-              label: MaterialLocalizations.of(context).bottomSheetLabel,
-              child: BottomSheet(
-                animationController: controller,
-                onClosing: () {
-                  if (isCurrent) navigator?.pop();
-                },
-                builder: (_) => child,
+        // Keep the sheet out of a side inset: a landscape notch, or the
+        // iPhone Duo's status bar column (#65).
+        child: Padding(
+          padding: EdgeInsets.only(left: sides.left, right: sides.right),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: AnimatedBuilder(
+              animation: animation,
+              // Slides by the sheet's own height, so a drag tracks the finger.
+              builder: (context, sheet) => FractionalTranslation(
+                translation: Offset(0, 1 - animation.value),
+                child: sheet,
+              ),
+              child: Semantics(
+                scopesRoute: true,
+                namesRoute: true,
+                explicitChildNodes: true,
+                label: MaterialLocalizations.of(context).bottomSheetLabel,
+                child: BottomSheet(
+                  animationController: controller,
+                  onClosing: () {
+                    if (isCurrent) navigator?.pop();
+                  },
+                  builder: (_) => child,
+                ),
               ),
             ),
           ),
@@ -444,7 +450,7 @@ class _InteractionEditorState extends State<InteractionEditor> {
                         children: [
                           Icon(value.icon, size: 20),
                           const SizedBox(width: 12),
-                          Text(value.name),
+                          Text(value.label),
                         ],
                       ),
                     ),

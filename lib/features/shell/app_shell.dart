@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:iphone_duo/iphone_duo.dart';
 
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
@@ -10,6 +11,7 @@ import '../interactions/recent_interactions_list.dart';
 import '../parties/party_history_screen.dart';
 import '../parties/party_list_screen.dart';
 import '../search/search_screen.dart';
+import 'pane_layout.dart';
 import 'shell_state.dart';
 import 'window_size.dart';
 
@@ -51,8 +53,10 @@ class _AppShellState extends State<AppShell> {
   final _partiesKey = GlobalKey(debugLabel: 'parties');
   final _searchKey = GlobalKey(debugLabel: 'search');
 
-  WindowSizeClass? _sizeClass;
-  bool get _expanded => _sizeClass == WindowSizeClass.expanded;
+  _ShellLayout? _layout;
+
+  /// Whether the selected history shows beside its list rather than pushed.
+  bool get _twoPane => _layout?.twoPane ?? false;
 
   /// The party history pushed over the shell in narrow windows.
   Route<void>? _historyRoute;
@@ -87,7 +91,7 @@ class _AppShellState extends State<AppShell> {
 
   void _onRevision() {
     _state.verifySelections(
-      displayed: {if (_expanded) _state.destination, ?_historyDestination},
+      displayed: {if (_twoPane) _state.destination, ?_historyDestination},
     );
   }
 
@@ -99,12 +103,12 @@ class _AppShellState extends State<AppShell> {
 
   void _openInteraction(InteractionEntry entry) {
     _state.selectInteraction(entry.party, entry.interaction.id);
-    if (!_expanded) _pushHistory(ShellDestination.interactions);
+    if (!_twoPane) _pushHistory(ShellDestination.interactions);
   }
 
   void _openParty(Party party) {
     _state.selectParty(party);
-    if (!_expanded) _pushHistory(ShellDestination.parties);
+    if (!_twoPane) _pushHistory(ShellDestination.parties);
   }
 
   /// A history screen's party was merged into [next], or deleted (null).
@@ -121,7 +125,7 @@ class _AppShellState extends State<AppShell> {
       // route reports the window width itself.
       builder: (_) => LayoutBuilder(
         builder: (context, constraints) {
-          _windowWidth(constraints.maxWidth);
+          _updateLayout(context, constraints.maxWidth);
           return ListenableBuilder(
             listenable: _state,
             builder: (context, _) {
@@ -163,18 +167,17 @@ class _AppShellState extends State<AppShell> {
   }
 
   /// Follows the window's actual width (a `LayoutBuilder`'s constraints),
-  /// never the device model or orientation.
-  void _windowWidth(double width) {
-    final next = WindowSizeClass.of(width);
-    final previous = _sizeClass;
-    if (next == previous) return;
-    _sizeClass = next;
-    if (next == WindowSizeClass.expanded) {
+  /// its insets and any fold, never the device model or orientation.
+  void _updateLayout(BuildContext context, double width) {
+    final previous = _layout;
+    final next = _ShellLayout.of(context, width);
+    _layout = next;
+    if (previous == null || previous.twoPane == next.twoPane) return;
+    if (next.twoPane) {
       // The detail pane takes over from the pushed history.
       _pushWhenCurrent = false;
       if (_historyRoute != null) _scheduleReconcile();
-    } else if (previous == WindowSizeClass.expanded &&
-        _state.detailParty(_state.destination) != null) {
+    } else if (_state.detailParty(_state.destination) != null) {
       _pushWhenCurrent = true;
     }
   }
@@ -185,7 +188,7 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reconcileScheduled = false;
       if (!mounted) return;
-      if (_expanded) {
+      if (_twoPane) {
         _closeHistory(animate: false);
         return;
       }
@@ -215,29 +218,27 @@ class _AppShellState extends State<AppShell> {
     onPartyChanged: (next) => _detailPartyChanged(destination, next),
   );
 
-  Widget _twoPane({
+  Widget _panes({
     required Widget list,
     required Widget? detail,
     required String placeholder,
-  }) => Row(
-    children: [
-      SizedBox(width: 400, child: list),
-      const VerticalDivider(width: 1),
-      Expanded(
-        child:
-            detail ??
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(placeholder, textAlign: TextAlign.center),
-              ),
-            ),
-      ),
-    ],
+  }) => ListDetailPanes(
+    // Taken here, above the content's SafeArea, which removes the trailing
+    // inset from the MediaQuery the panes see.
+    windowPadding: MediaQuery.paddingOf(context),
+    list: list,
+    detail:
+        detail ??
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(placeholder, textAlign: TextAlign.center),
+          ),
+        ),
   );
 
   Widget _content() {
-    final expanded = _expanded;
+    final expanded = _twoPane;
     switch (_state.destination) {
       case ShellDestination.followUps:
         return KeyedSubtree(
@@ -261,7 +262,7 @@ class _AppShellState extends State<AppShell> {
         );
         if (!expanded) return list;
         final party = _state.selectedParty;
-        return _twoPane(
+        return _panes(
           list: list,
           placeholder: 'Select a party to see its history',
           detail: party == null
@@ -289,7 +290,7 @@ class _AppShellState extends State<AppShell> {
         );
         if (!expanded) return list;
         final party = _state.interactionParty;
-        return _twoPane(
+        return _panes(
           list: list,
           placeholder: 'Select an interaction to see it in its party history',
           detail: party == null
@@ -324,75 +325,149 @@ class _AppShellState extends State<AppShell> {
     ModalRoute.isCurrentOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        _windowWidth(constraints.maxWidth);
+        // While the pushed history covers the shell, the shell can still be
+        // rebuilt (an inherited change) with its last, stale constraints;
+        // the route reports the window then.
+        if (_historyRoute == null || _layout == null) {
+          _updateLayout(context, constraints.maxWidth);
+        }
         if (_pushWhenCurrent) _scheduleReconcile();
-        return _scaffold(_sizeClass!);
+        return _scaffold(_layout!);
       },
     );
   }
 
-  Widget _scaffold(WindowSizeClass sizeClass) {
-    final compact = sizeClass == WindowSizeClass.compact;
-    final expanded = sizeClass == WindowSizeClass.expanded;
+  /// The compact body. The lists keep out of a side inset (a notch, or the
+  /// iPhone Duo's status bar column); in the column, the side tabs float over
+  /// that inset, so they wrap the [SafeArea] rather than sit inside it.
+  Widget _compactBody(
+    Widget content, {
+    required bool column,
+    required int selectedIndex,
+  }) {
+    final safe = SafeArea(top: false, bottom: false, child: content);
+    if (!column) return safe;
+    return SideTabBar(
+      tabs: [
+        for (final d in _destinations)
+          SideTab(
+            icon: d.icon,
+            // The side tabs read only their label, so it carries the count.
+            label: d.label == 'Follow-ups' && _overdue > 0
+                ? 'Follow-ups, $_overdue overdue'
+                : d.label,
+          ),
+      ],
+      currentIndex: selectedIndex,
+      onTap: _select,
+      child: safe,
+    );
+  }
+
+  Widget _scaffold(_ShellLayout layout) {
+    final compact = layout.sizeClass == WindowSizeClass.compact;
+    final extended = layout.extendedRail;
+    // The status bar runs down a side of a compact window (the iPhone Duo
+    // closed): the tabs, New and the overflow move into that column, as iOS
+    // does (#65). Everywhere else the bars stay as they were.
+    final column = compact && SideTabBar.show(context);
     final transfer = LedgerTransfer(service);
     final content = PageStorage(bucket: _state.bucket, child: _content());
     final selectedIndex = _state.destination.index;
+    void add() => editInteraction(context, service);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('My Little CRM'),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            onSelected: (value) => switch (value) {
-              'export' => transfer.exportEverything(context),
-              'export-pdf' => transfer.exportEverythingPdf(context),
-              _ => transfer.importExport(context),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'export',
-                child: ListTile(
-                  leading: Icon(Icons.download_outlined),
-                  title: Text('Export everything (JSON)'),
-                  subtitle: Text('Not encrypted'),
+      appBar: column
+          ? DuoAppBar(
+              title: const Text('My Little CRM'),
+              actions: [
+                DuoAction(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Add interaction',
+                  systemImage: 'plus',
+                  onPressed: add,
                 ),
-              ),
-              PopupMenuItem(
-                value: 'export-pdf',
-                child: ListTile(
-                  leading: Icon(Icons.picture_as_pdf_outlined),
-                  title: Text('Export everything (PDF)'),
-                  subtitle: Text(
-                    'Readable report · not encrypted or importable',
-                  ),
+              ],
+              menu: [
+                DuoMenuItem(
+                  title: 'Export everything (JSON, not encrypted)',
+                  icon: const Icon(Icons.download_outlined),
+                  systemImage: 'square.and.arrow.down',
+                  onSelected: () => transfer.exportEverything(context),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'import',
-                child: ListTile(
-                  leading: Icon(Icons.upload_outlined),
-                  title: Text('Import an export'),
-                  subtitle: Text('Into an empty ledger only'),
+                DuoMenuItem(
+                  title: 'Export everything (PDF report)',
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  systemImage: 'doc.richtext',
+                  onSelected: () => transfer.exportEverythingPdf(context),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => editInteraction(context, service),
-        icon: const Icon(Icons.add),
-        label: const Text('Add interaction'),
-      ),
+                DuoMenuItem(
+                  title: 'Import an export (empty ledger only)',
+                  icon: const Icon(Icons.upload_outlined),
+                  systemImage: 'square.and.arrow.up',
+                  onSelected: () => transfer.importExport(context),
+                ),
+              ],
+            )
+          : AppBar(
+              title: const Text('My Little CRM'),
+              actions: [
+                PopupMenuButton<String>(
+                  tooltip: 'More options',
+                  onSelected: (value) => switch (value) {
+                    'export' => transfer.exportEverything(context),
+                    'export-pdf' => transfer.exportEverythingPdf(context),
+                    _ => transfer.importExport(context),
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'export',
+                      child: ListTile(
+                        leading: Icon(Icons.download_outlined),
+                        title: Text('Export everything (JSON)'),
+                        subtitle: Text('Not encrypted'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'export-pdf',
+                      child: ListTile(
+                        leading: Icon(Icons.picture_as_pdf_outlined),
+                        title: Text('Export everything (PDF)'),
+                        subtitle: Text(
+                          'Readable report · not encrypted or importable',
+                        ),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'import',
+                      child: ListTile(
+                        leading: Icon(Icons.upload_outlined),
+                        title: Text('Import an export'),
+                        subtitle: Text('Into an empty ledger only'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+      floatingActionButton: column
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: add,
+              icon: const Icon(Icons.add),
+              label: const Text('Add interaction'),
+            ),
       body: compact
-          ? content
+          ? _compactBody(content, column: column, selectedIndex: selectedIndex)
           : Row(
               children: [
                 NavigationRail(
                   selectedIndex: selectedIndex,
                   onDestinationSelected: _select,
-                  extended: expanded,
-                  labelType: expanded
+                  extended: extended,
+                  // Two panes are planned around an 80 px rail, so labels
+                  // (whose width depends on font and text size) only show
+                  // when the rail is extended or the content is one pane.
+                  labelType: extended || layout.twoPane
                       ? NavigationRailLabelType.none
                       : NavigationRailLabelType.all,
                   destinations: [
@@ -404,10 +479,20 @@ class _AppShellState extends State<AppShell> {
                   ],
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: content),
+                // Keep the content clear of a trailing notch or rounded
+                // corner (the rail already pads the leading side).
+                Expanded(
+                  child: SafeArea(
+                    top: false,
+                    bottom: false,
+                    left: Directionality.of(context) == TextDirection.rtl,
+                    right: Directionality.of(context) == TextDirection.ltr,
+                    child: content,
+                  ),
+                ),
               ],
             ),
-      bottomNavigationBar: compact
+      bottomNavigationBar: compact && !column
           ? NavigationBar(
               selectedIndex: selectedIndex,
               onDestinationSelected: _select,
@@ -419,4 +504,63 @@ class _AppShellState extends State<AppShell> {
           : null,
     );
   }
+}
+
+/// The shell's layout for one window size: navigation style and whether the
+/// list and detail fit side by side (#66).
+class _ShellLayout {
+  const _ShellLayout({
+    required this.sizeClass,
+    required this.extendedRail,
+    required this.twoPane,
+  });
+
+  /// Lays out a window [width] wide. The panes are planned with the rail's
+  /// nominal width; [ListDetailPanes] then splits the space actually left.
+  factory _ShellLayout.of(BuildContext context, double width) {
+    final sizeClass = WindowSizeClass.of(width);
+    if (sizeClass != WindowSizeClass.expanded) {
+      return _ShellLayout(
+        sizeClass: sizeClass,
+        extendedRail: false,
+        twoPane: false,
+      );
+    }
+    final padding = MediaQuery.paddingOf(context);
+    final fold = verticalFold(MediaQuery.displayFeaturesOf(context));
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    bool fits(double rail) {
+      final contentWidth = width - padding.horizontal - rail;
+      final contentLeft = rtl ? padding.left : padding.left + rail;
+      return splitPanes(
+            contentWidth,
+            fold: fold == null
+                ? null
+                : foldFromLeadingEdge(
+                    fold,
+                    contentLeft,
+                    contentWidth,
+                    rtl: rtl,
+                  ),
+          ) !=
+          null;
+    }
+
+    if (fits(extendedRailWidth)) {
+      return _ShellLayout(
+        sizeClass: sizeClass,
+        extendedRail: true,
+        twoPane: true,
+      );
+    }
+    return _ShellLayout(
+      sizeClass: sizeClass,
+      extendedRail: false,
+      twoPane: fits(railWidth),
+    );
+  }
+
+  final WindowSizeClass sizeClass;
+  final bool extendedRail;
+  final bool twoPane;
 }
