@@ -4,118 +4,178 @@ import '../../core/date_format.dart';
 import '../../core/widgets/status_views.dart';
 import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
+import '../../core/log.dart';
+import '../interactions/interaction_editor.dart';
+import '../reminders/reminders.dart';
+import 'follow_up_ticker.dart';
 
 class FollowUpsScreen extends StatefulWidget {
-  const FollowUpsScreen({super.key, required this.service});
+  const FollowUpsScreen({super.key, required this.service, this.ticker});
   final CrmService service;
+
+  /// Shared with the navigation badge so both agree (#68); when null the
+  /// screen keeps its own.
+  final FollowUpTicker? ticker;
   @override
   State<FollowUpsScreen> createState() => _FollowUpsScreenState();
 }
 
-class _FollowUpData {
-  const _FollowUpData(this.items, this.partyNames);
-  final List<Interaction> items;
-  final Map<PartyId, String> partyNames;
-}
-
 class _FollowUpsScreenState extends State<FollowUpsScreen> {
-  late Future<_FollowUpData> _items;
+  FollowUpTicker? _own;
+  FollowUpTicker get _ticker =>
+      widget.ticker ?? (_own ??= FollowUpTicker.forService(widget.service));
 
   @override
-  void initState() {
-    super.initState();
-    _items = _load();
-    widget.service.revision.addListener(_refresh);
+  void didUpdateWidget(FollowUpsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ticker != null && _own != null) {
+      _own!.dispose();
+      _own = null;
+    }
   }
 
   @override
   void dispose() {
-    widget.service.revision.removeListener(_refresh);
+    _own?.dispose();
     super.dispose();
   }
 
-  void _refresh() {
-    if (!mounted) return;
-    setState(() {
-      _items = _load();
-    });
-  }
-
-  Future<_FollowUpData> _load() async {
-    final items = await widget.service.outstandingFollowUps();
-    final parties = await widget.service.parties.list();
-    return _FollowUpData(items, {for (final p in parties) p.id: p.name});
-  }
-
   Future<void> _complete(Interaction item) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = widget.service;
+    final open = item.followUp!;
     try {
-      await widget.service.completeFollowUp(item.id);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not complete follow-up. Please try again.'),
+      await service.completeFollowUp(item.id, expected: open);
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _complete failed', error, stackTrace);
+      _report(messenger, error, 'Could not complete follow-up.');
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Completed: ${item.summary}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            // Runs even if this screen has gone; uses only captured values.
+            onPressed: () => _reopen(
+              messenger,
+              service,
+              item.id,
+              // Matched on due date, time and status (sameAs).
+              open.complete(service.clock.now()),
+            ),
           ),
-        );
-      }
+        ),
+      );
+  }
+
+  static Future<void> _reopen(
+    ScaffoldMessengerState messenger,
+    CrmService service,
+    InteractionId id,
+    FollowUp completed,
+  ) async {
+    try {
+      await service.reopenFollowUp(id, expected: completed);
+    } catch (error, stackTrace) {
+      logError('follow_ups_screen: _reopen failed', error, stackTrace);
+      _report(messenger, error, 'Could not reopen follow-up.');
     }
   }
 
-  @override
-  Widget build(BuildContext context) => FutureBuilder<_FollowUpData>(
-    future: _items,
-    builder: (context, snapshot) =>
-        StateSwitcher(child: _content(context, snapshot)),
+  static void _report(
+    ScaffoldMessengerState messenger,
+    Object error,
+    String fallback,
+  ) {
+    if (!messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            error is FollowUpConflict
+                ? error.toString()
+                : '$fallback Please try again.',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _open(Interaction item, String partyName) => editInteraction(
+    context,
+    widget.service,
+    existing: item,
+    partyName: partyName,
   );
 
-  Widget _content(BuildContext context, AsyncSnapshot<_FollowUpData> snapshot) {
-    if (snapshot.hasError) {
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _ticker,
+    builder: (context, _) => StateSwitcher(child: _content(context)),
+  );
+
+  Widget _content(BuildContext context) {
+    final ticker = _ticker;
+    final snapshot = ticker.snapshot;
+    if (ticker.error != null) {
       return ErrorView(
         message: 'Could not load follow-ups. Please try again.',
-        onRetry: _refresh,
+        onRetry: ticker.reload,
       );
     }
-    if (!snapshot.hasData) {
+    if (snapshot == null) {
       return const LoadingView(label: 'Loading follow-ups');
     }
-    final data = snapshot.data!;
-    if (data.items.isEmpty) {
-      return const EmptyView(
-        icon: Icons.task_alt,
-        title: 'No outstanding follow-ups',
-        message:
-            "You're all caught up. Follow-ups you add to an interaction "
-            'appear here, grouped by when they are due.',
-      );
-    }
-    final now = widget.service.clock.now();
-    final groups = {
-      for (final urgency in FollowUpUrgency.values)
-        urgency:
-            data.items
-                .where((i) => i.followUp!.urgency(now) == urgency)
-                .toList()
-              ..sort(
-                (a, b) => a.followUp!.effectiveDueAt.compareTo(
-                  b.followUp!.effectiveDueAt,
-                ),
-              ),
-    };
+    final data = snapshot.data;
+    const allCaughtUp = EmptyView(
+      icon: Icons.task_alt,
+      title: 'No outstanding follow-ups',
+      message:
+          "You're all caught up. Follow-ups you add to an interaction "
+          'appear here, grouped by when they are due.',
+    );
+    if (data.items.isEmpty && data.completed.isEmpty) return allCaughtUp;
+    String partyName(Interaction item) =>
+        data.partyNames[item.partyId] ?? 'Unknown party';
     return ListView(
       // Room under the last row for the floating Add button.
       padding: const EdgeInsets.only(bottom: 96),
       children: [
-        for (final MapEntry(key: urgency, value: items) in groups.entries)
+        // The hint only shows when there are open follow-ups to remind about.
+        const ReminderPermissionHint(),
+        if (data.items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('No outstanding follow-ups')),
+          ),
+        for (final MapEntry(key: urgency, value: items)
+            in snapshot.groups.entries)
           if (items.isNotEmpty) ...[
             _SectionHeader(urgency: urgency, count: items.length),
             for (final item in items)
               _FollowUpTile(
                 item: item,
-                partyName: data.partyNames[item.partyId] ?? 'Unknown party',
+                partyName: partyName(item),
                 urgency: urgency,
                 onComplete: _complete,
+                onOpen: () => _open(item, partyName(item)),
               ),
           ],
+        if (data.completed.isNotEmpty)
+          _RecentlyCompleted(
+            items: data.completed,
+            partyName: partyName,
+            onOpen: (item) => _open(item, partyName(item)),
+            onReopen: (item) => _reopen(
+              ScaffoldMessenger.of(context),
+              widget.service,
+              item.id,
+              item.followUp!,
+            ),
+          ),
       ],
     );
   }
@@ -171,11 +231,13 @@ class _FollowUpTile extends StatelessWidget {
     required this.partyName,
     required this.urgency,
     required this.onComplete,
+    required this.onOpen,
   });
   final Interaction item;
   final String partyName;
   final FollowUpUrgency urgency;
   final Future<void> Function(Interaction) onComplete;
+  final VoidCallback onOpen;
   @override
   Widget build(BuildContext context) {
     final format = AppDateFormat.of(context);
@@ -185,7 +247,9 @@ class _FollowUpTile extends StatelessWidget {
         : format.date(followUp.dueAt);
     final overdue = urgency == FollowUpUrgency.overdue;
     final theme = Theme.of(context);
+    // The row opens the interaction; completing is its own button.
     return ListTile(
+      onTap: onOpen,
       leading: overdue
           ? Icon(
               Icons.warning_amber_rounded,
@@ -216,6 +280,56 @@ class _FollowUpTile extends StatelessWidget {
         icon: const Icon(Icons.check_circle_outline),
         onPressed: () => onComplete(item),
       ),
+    );
+  }
+}
+
+/// Collapsed by default. It lists the follow-ups completed in the last 14
+/// days, most recently completed first (see
+/// [CrmService.recentlyCompletedFollowUps], #101).
+class _RecentlyCompleted extends StatelessWidget {
+  const _RecentlyCompleted({
+    required this.items,
+    required this.partyName,
+    required this.onOpen,
+    required this.onReopen,
+  });
+  final List<Interaction> items;
+  final String Function(Interaction) partyName;
+  final void Function(Interaction) onOpen;
+  final Future<void> Function(Interaction) onReopen;
+  @override
+  Widget build(BuildContext context) {
+    final format = AppDateFormat.of(context);
+    return ExpansionTile(
+      key: const PageStorageKey('recently-completed'),
+      leading: const Icon(Icons.task_alt),
+      title: Semantics(
+        header: true,
+        child: Text('Recently completed (${items.length})'),
+      ),
+      children: [
+        for (final item in items)
+          ListTile(
+            onTap: () => onOpen(item),
+            title: Text(partyName(item)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.summary),
+                Text(
+                  'Completed · was due '
+                  '${item.followUp!.hasTime ? format.dateTime(item.followUp!.dueAt) : format.date(item.followUp!.dueAt)}',
+                ),
+              ],
+            ),
+            trailing: IconButton(
+              tooltip: 'Reopen follow-up',
+              icon: const Icon(Icons.undo),
+              onPressed: () => onReopen(item),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -1,0 +1,151 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../domain/settings.dart';
+
+/// The current [AppSettings], loaded from and saved to a [SettingsStore].
+/// A change applies at once; if it cannot be saved, it lasts for this run
+/// and [saveFailed] says so.
+///
+/// Saves run one at a time. Changes made while one is running are coalesced
+/// into a single save of the latest value, so the stored settings always end
+/// up matching the last change.
+class SettingsController extends ValueNotifier<AppSettings> {
+  SettingsController(this.store) : super(AppSettings.defaults);
+
+  final SettingsStore store;
+
+  Future<void>? _saving;
+
+  /// What the store holds, as far as this controller knows.
+  AppSettings _stored = AppSettings.defaults;
+
+  /// Whether the last save failed, so the current settings last only until
+  /// the app closes.
+  bool get saveFailed => _saveFailed;
+  var _saveFailed = false;
+
+  void _setFailed(bool failed) {
+    if (failed == _saveFailed) return;
+    _saveFailed = failed;
+    notifyListeners();
+  }
+
+  Future<void> load() async {
+    try {
+      value = _stored = await store.load();
+    } catch (error) {
+      debugPrint('Could not load settings: $error');
+    }
+  }
+
+  /// Applies [next] and saves it. The future completes once the latest
+  /// value has been saved (or a save failed); it never throws.
+  Future<void> update(AppSettings next) {
+    value = next;
+    final running = _saving;
+    if (running != null) return running; // it saves the latest value
+    if (value == _stored) {
+      _setFailed(false);
+      return Future.value();
+    }
+    // [_saving] is set before the save loop runs at all, and the loop clears
+    // it in the same synchronous step as its last check, so a change can
+    // never land between the two and go unsaved.
+    final done = Completer<void>();
+    _saving = done.future;
+    _saveLatest(done);
+    return done.future;
+  }
+
+  Future<void> _saveLatest(Completer<void> done) async {
+    try {
+      while (value != _stored) {
+        final target = value;
+        try {
+          await store.save(target);
+        } catch (error) {
+          debugPrint('Could not save settings: $error');
+          _setFailed(true);
+          break; // the next change tries again
+        }
+        _stored = target;
+        _setFailed(false);
+      }
+    } finally {
+      _saving = null;
+      done.complete();
+    }
+  }
+}
+
+/// Makes the settings available to the app's menus.
+class SettingsScope extends InheritedNotifier<SettingsController> {
+  const SettingsScope({
+    super.key,
+    required SettingsController settings,
+    required super.child,
+  }) : super(notifier: settings);
+
+  /// The settings, without rebuilding the caller when they change.
+  static SettingsController? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<SettingsScope>()?.notifier;
+}
+
+Future<void> showSettingsDialog(
+  BuildContext context,
+  SettingsController settings,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => SettingsDialog(settings: settings),
+);
+
+class SettingsDialog extends StatelessWidget {
+  const SettingsDialog({super.key, required this.settings});
+
+  final SettingsController settings;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<AppSettings>(
+    valueListenable: settings,
+    builder: (context, value, _) => AlertDialog(
+      title: const Text('Settings'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show details in reminders'),
+            subtitle: const Text('Party name and summary'),
+            value: value.showReminderDetails,
+            onChanged: (show) =>
+                settings.update(value.copyWith(showReminderDetails: show)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Reminders can appear on the lock screen. When this is off, they '
+            'say only "Follow-up due". Reminders already shown keep the text '
+            'they had.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (settings.saveFailed) ...[
+            const SizedBox(height: 8),
+            Text(
+              "Couldn't save this setting. It applies until the app closes.",
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+}

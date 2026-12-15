@@ -7,6 +7,7 @@ import '../../domain/crm_service.dart';
 import '../../domain/models.dart';
 import 'communication_method_icon.dart';
 import 'timeline_meta.dart';
+import '../../core/log.dart';
 
 /// The home list: newest interactions first, loaded a page at a time from
 /// SQLite as the user scrolls, instead of the whole ledger (#39).
@@ -74,7 +75,8 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
         _error = null;
         _pageFailed = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('recent_interactions_list: _reload failed', error, stackTrace);
       if (mounted && generation == _generation) {
         setState(() {
           _loading = false;
@@ -99,7 +101,8 @@ class _RecentInteractionsListState extends State<RecentInteractionsList> {
         _hasMore = page.length == widget.pageSize;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('recent_interactions_list: _loadMore failed', error, stackTrace);
       if (mounted && generation == _generation) {
         setState(() {
           _loading = false;

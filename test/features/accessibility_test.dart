@@ -232,6 +232,23 @@ void main() {
 
       await _go(tester, 'Parties');
       await tester.pumpAndSettle();
+      // At 200% text the filter box (D2) leaves room for few lazy rows.
+      await tester.scrollUntilVisible(
+        find.text('City Library'),
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(PartyListScreen),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+      );
+      // Clear of the floating Add button.
+      await Scrollable.ensureVisible(
+        tester.element(find.text('City Library')),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('City Library'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Party actions'));

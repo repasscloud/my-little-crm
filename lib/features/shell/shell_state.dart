@@ -107,10 +107,12 @@ class ShellState extends ChangeNotifier {
       currentInteractionParty = interactionParty == null
           ? null
           : await service.parties.get(interactionParty.id);
-      if (currentInteractionParty == null &&
-          currentInteraction != null &&
-          !displayed.contains(ShellDestination.interactions)) {
-        // The party was merged away: follow the interaction to its new party.
+      if (currentInteraction != null &&
+          interactionParty != null &&
+          currentInteraction.partyId != interactionParty.id) {
+        // The interaction moved to another party (edited, or its party was
+        // merged away): follow it, also while the detail is shown, so the
+        // pane shows the history that holds the selected row.
         currentInteractionParty = await service.parties.get(
           currentInteraction.partyId,
         );
