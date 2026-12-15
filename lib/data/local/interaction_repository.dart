@@ -35,14 +35,17 @@ class LocalInteractionRepository implements InteractionRepository {
   @override
   Future<List<Interaction>> openFollowUps() => _database.openFollowUps();
   @override
-  Future<List<Interaction>> completedFollowUps({int limit = 20}) =>
-      _database.completedFollowUps(limit: limit);
-  @override
   Future<bool> setFollowUpStatus(
     InteractionId id, {
     required FollowUp expected,
     required FollowUpStatus status,
-  }) => _database.setFollowUpStatus(id, expected: expected, status: status);
+    required DateTime at,
+  }) => _database.setFollowUpStatus(
+    id,
+    expected: expected,
+    status: status,
+    at: at,
+  );
   @override
   Future<List<InteractionEntry>> recent({
     int limit = 50,
@@ -87,8 +90,14 @@ class LocalInteractionRepository implements InteractionRepository {
   );
 
   @override
-  Future<bool> completeFollowUp(InteractionId id) =>
-      _database.completeFollowUp(id);
+  Future<bool> completeFollowUp(InteractionId id, {required DateTime at}) =>
+      _database.completeFollowUp(id, at: at);
+
+  @override
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  }) => _database.completedFollowUps(since: since, limit: limit);
 
   @override
   Future<(List<Party>, List<Interaction>)> snapshot() => _database.snapshot();

@@ -58,8 +58,13 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
           action: SnackBarAction(
             label: 'Undo',
             // Runs even if this screen has gone; uses only captured values.
-            onPressed: () =>
-                _reopen(messenger, service, item.id, open.complete()),
+            onPressed: () => _reopen(
+              messenger,
+              service,
+              item.id,
+              // Matched on due date, time and status (sameAs).
+              open.complete(service.clock.now()),
+            ),
           ),
         ),
       );
@@ -271,9 +276,9 @@ class _FollowUpTile extends StatelessWidget {
   }
 }
 
-/// Collapsed by default. Without a completion timestamp, it lists the
-/// completed follow-ups with the latest due dates (see
-/// [CrmService.recentlyCompletedFollowUps]).
+/// Collapsed by default. It lists the follow-ups completed in the last 14
+/// days, most recently completed first (see
+/// [CrmService.recentlyCompletedFollowUps], #101).
 class _RecentlyCompleted extends StatelessWidget {
   const _RecentlyCompleted({
     required this.items,

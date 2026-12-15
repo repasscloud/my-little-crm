@@ -10,7 +10,7 @@ import 'database_opener_io.dart'
 class AppDatabase {
   AppDatabase._(this._database, {this.filePath, this.useFfi = false});
 
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   /// Replaced only by [replaceFile] (backup restore, #44).
   Database _database;
@@ -67,6 +67,7 @@ class AppDatabase {
         if (oldVersion < 2) await _addUnicodeSearchColumns(db);
         if (oldVersion < 3) await _normalizeTimestamps(db);
         if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
+        if (oldVersion < 5) await _addFollowUpCompletedAt(db);
       },
     ),
   );
@@ -362,6 +363,28 @@ class AppDatabase {
     );
     await _addUnicodeSearchColumns(database);
     await _addFollowUpTimeAndIndexes(database);
+    await _addFollowUpCompletedAt(database);
+  }
+
+  /// Test-only failure injection inside a schema migration.
+  @visibleForTesting
+  static void Function(String point)? debugMigrationFailpoint;
+
+  /// Schema 5: when a follow-up was completed (#101). Follow-ups completed
+  /// earlier keep NULL: the time was never recorded, so none is invented.
+  /// Like every step, it runs inside sqflite's upgrade transaction, so a
+  /// failure rolls the whole upgrade back.
+  static Future<void> _addFollowUpCompletedAt(Database database) async {
+    final columns = await database.rawQuery('PRAGMA table_info(interactions)');
+    if (!columns.any((c) => c['name'] == 'follow_up_completed_at')) {
+      await database.execute(
+        'ALTER TABLE interactions ADD COLUMN follow_up_completed_at TEXT',
+      );
+    }
+    debugMigrationFailpoint?.call('v5-column-added');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS interactions_follow_up_completed ON interactions(follow_up_status, follow_up_completed_at)',
+    );
   }
 
   /// Schema 4: optional follow-up due time (#34) and indexes for the paged
@@ -736,6 +759,7 @@ class AppDatabase {
             : _utc(item.followUp!.dueAt),
         'follow_up_status': item.followUp?.status.name,
         'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+        'follow_up_completed_at': _optionalUtc(item.followUpCompletedAt),
       },
       where: 'id = ?',
       whereArgs: [item.id],
@@ -768,10 +792,16 @@ class AppDatabase {
   /// Marks an open follow-up completed in one statement, without rewriting
   /// the rest of the record from a possibly stale copy. Returns whether a
   /// follow-up was changed.
-  Future<bool> completeFollowUp(InteractionId id) async =>
+  Future<bool> completeFollowUp(
+    InteractionId id, {
+    required DateTime at,
+  }) async =>
       await _database.update(
         'interactions',
-        {'follow_up_status': FollowUpStatus.completed.name},
+        {
+          'follow_up_status': FollowUpStatus.completed.name,
+          'follow_up_completed_at': _utc(at),
+        },
         where: 'id = ? AND follow_up_status = ?',
         whereArgs: [id, FollowUpStatus.open.name],
       ) >
@@ -886,6 +916,7 @@ class AppDatabase {
           : _utc(item.followUp!.dueAt),
       'follow_up_status': item.followUp?.status.name,
       'follow_up_has_time': item.followUp?.hasTime ?? false ? 1 : 0,
+      'follow_up_completed_at': _optionalUtc(item.followUpCompletedAt),
     }, conflictAlgorithm: conflictAlgorithm);
     for (final reference in item.referenceNumbers) {
       await transaction.insert('interaction_references', {
@@ -980,26 +1011,46 @@ class AppDatabase {
     ),
   );
 
-  Future<List<Interaction>> completedFollowUps({required int limit}) async =>
-      _load(
-        await _database.query(
-          'interactions',
-          where: 'follow_up_status = ?',
-          whereArgs: [FollowUpStatus.completed.name],
-          orderBy: 'follow_up_due_at DESC, id',
-          limit: limit,
-        ),
-      );
+  /// Completed follow-ups, the most recently completed first (#101). With
+  /// [since], only those completed at or after it; follow-ups completed
+  /// before schema 5 have no time and are then left out. Without it, those
+  /// come last, latest due date first.
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  }) async => _load(
+    await _database.query(
+      'interactions',
+      where:
+          'follow_up_status = ?'
+          '${since == null ? '' : ' AND follow_up_completed_at >= ?'}',
+      whereArgs: [
+        FollowUpStatus.completed.name,
+        if (since != null) _utc(since),
+      ],
+      orderBy:
+          'follow_up_completed_at IS NULL, follow_up_completed_at DESC, '
+          'follow_up_due_at DESC, id',
+      limit: limit,
+    ),
+  );
 
-  /// One conditional UPDATE, so the check and the change are atomic.
+  /// One conditional UPDATE, so the check and the change are atomic. It
+  /// records [at] when completing and clears it when reopening (#101).
   Future<bool> setFollowUpStatus(
     InteractionId id, {
     required FollowUp expected,
     required FollowUpStatus status,
+    required DateTime at,
   }) async =>
       await _database.update(
         'interactions',
-        {'follow_up_status': status.name},
+        {
+          'follow_up_status': status.name,
+          'follow_up_completed_at': status == FollowUpStatus.completed
+              ? _utc(at)
+              : null,
+        },
         where:
             'id = ? AND follow_up_due_at = ? AND follow_up_has_time = ? '
             'AND follow_up_status = ?',
@@ -1169,9 +1220,16 @@ class AppDatabase {
               dueAt: DateTime.parse(dueAt).toUtc(),
               status: FollowUpStatus.values.byName(status!),
               hasTime: (row['follow_up_has_time'] as int? ?? 0) != 0,
+              completedAt: switch (row['follow_up_completed_at']) {
+                final String at => DateTime.parse(at).toUtc(),
+                _ => null,
+              },
             ),
     );
   }
+
+  static String? _optionalUtc(DateTime? value) =>
+      value == null ? null : _utc(value);
 
   static String _utc(DateTime value) {
     final utc = value.toUtc();

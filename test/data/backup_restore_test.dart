@@ -267,7 +267,7 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3]) {
+  for (final version in [1, 2, 3, 4]) {
     test('an older schema-$version backup is upgraded in a temporary place, '
         'then restored', () async {
       final legacy = '${dir.path}/legacy-v$version.sqlite';

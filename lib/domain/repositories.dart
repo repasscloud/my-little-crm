@@ -66,16 +66,25 @@ abstract interface class InteractionRepository {
   Future<List<Interaction>> forParty(PartyId partyId);
   Future<List<Interaction>> openFollowUps();
 
-  /// Up to [limit] completed follow-ups, latest due date first.
-  Future<List<Interaction>> completedFollowUps({int limit = 20});
+  /// Up to [limit] completed follow-ups, the most recently completed first
+  /// (#101). With [since], only those completed at or after it, so the ones
+  /// completed before schema 5 recorded the time are left out; without it
+  /// they come last, latest due date first.
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  });
 
   /// Sets the follow-up status of [id] only if its follow-up still matches
-  /// [expected] (due date, time flag and status), as one atomic step.
-  /// Returns false, changing nothing, if it changed or was deleted.
+  /// [expected] (due date, time flag and status), as one atomic step, and
+  /// records [at] as the completion time when completing or clears it when
+  /// reopening (#101). Returns false, changing nothing, if it changed or was
+  /// deleted.
   Future<bool> setFollowUpStatus(
     InteractionId id, {
     required FollowUp expected,
     required FollowUpStatus status,
+    required DateTime at,
   });
 
   /// Newest-first page of interactions joined with their party.
@@ -108,9 +117,9 @@ abstract interface class InteractionRepository {
     bool mustExist = false,
   });
 
-  /// Marks the open follow-up of [id] completed, changing nothing else.
-  /// Returns false when there is no open follow-up to complete.
-  Future<bool> completeFollowUp(InteractionId id);
+  /// Marks the open follow-up of [id] completed [at] that moment, changing
+  /// nothing else. Returns false when there is no open follow-up to complete.
+  Future<bool> completeFollowUp(InteractionId id, {required DateTime at});
 
   /// Every party (by name) and interaction (oldest first, with references)
   /// as one consistent view, finished before the caller formats or saves it
@@ -397,21 +406,34 @@ class MemoryInteractionRepository implements InteractionRepository {
         ..sort((a, b) => a.followUp!.dueAt.compareTo(b.followUp!.dueAt));
 
   @override
-  Future<List<Interaction>> completedFollowUps({int limit = 20}) async =>
-      (_items.values
-              .where(
-                (item) => item.followUp?.status == FollowUpStatus.completed,
-              )
-              .toList()
-            ..sort((a, b) => b.followUp!.dueAt.compareTo(a.followUp!.dueAt)))
-          .take(limit)
-          .toList();
+  Future<List<Interaction>> completedFollowUps({
+    DateTime? since,
+    int limit = 20,
+  }) async {
+    final done = _items.values.where((item) {
+      final followUp = item.followUp;
+      if (followUp?.status != FollowUpStatus.completed) return false;
+      final at = followUp!.completedAt;
+      return since == null || (at != null && !at.isBefore(since));
+    }).toList();
+    int byCompletion(Interaction a, Interaction b) {
+      final x = a.followUpCompletedAt;
+      final y = b.followUpCompletedAt;
+      if (x != null && y != null && x != y) return y.compareTo(x);
+      if ((x == null) != (y == null)) return x == null ? 1 : -1;
+      final due = b.followUp!.dueAt.compareTo(a.followUp!.dueAt);
+      return due != 0 ? due : a.id.compareTo(b.id);
+    }
+
+    return (done..sort(byCompletion)).take(limit).toList();
+  }
 
   @override
   Future<bool> setFollowUpStatus(
     InteractionId id, {
     required FollowUp expected,
     required FollowUpStatus status,
+    required DateTime at,
   }) async {
     final item = _items[id];
     final current = item?.followUp;
@@ -419,11 +441,9 @@ class MemoryInteractionRepository implements InteractionRepository {
       return false;
     }
     _items[id] = item.copyWith(
-      followUp: FollowUp(
-        dueAt: current.dueAt,
-        status: status,
-        hasTime: current.hasTime,
-      ),
+      followUp: status == FollowUpStatus.completed
+          ? current.complete(at)
+          : current.reopen(),
     );
     return true;
   }
@@ -510,13 +530,16 @@ class MemoryInteractionRepository implements InteractionRepository {
   }
 
   @override
-  Future<bool> completeFollowUp(InteractionId id) async {
+  Future<bool> completeFollowUp(
+    InteractionId id, {
+    required DateTime at,
+  }) async {
     final item = _items[id];
     final followUp = item?.followUp;
     if (followUp == null || followUp.status != FollowUpStatus.open) {
       return false;
     }
-    await save(item!.copyWith(followUp: followUp.complete()));
+    await save(item!.copyWith(followUp: followUp.complete(at)));
     return true;
   }
 

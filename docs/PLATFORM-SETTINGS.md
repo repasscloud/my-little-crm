@@ -340,6 +340,35 @@ native scheduler. Run it only on a disposable iOS simulator or Android
 emulator, never against the macOS app, because that is the real app's
 notification identity.
 
+### Schema versions
+
+| Version | Adds |
+| --- | --- |
+| 1 | Parties, interactions, references and full-text search |
+| 2 | Unicode-folded `*_search` columns and their indexes |
+| 3 | Fixed-width UTC timestamps |
+| 4 | `follow_up_has_time` and the home-list and follow-up indexes |
+| 5 | `follow_up_completed_at` and the `interactions_follow_up_completed` index (#101) |
+
+**Schema 5:** `follow_up_completed_at` is the fixed-width UTC time a
+follow-up was marked completed.
+- Follow-ups already completed when the upgrade runs keep NULL. Their
+  completion time was never recorded, so none is invented. They still show
+  as completed, but a time-window query such as "Recently completed" leaves
+  them out.
+- Completing a follow-up records the time from the app's clock.
+- Editing a completed follow-up, including its date, keeps the recorded
+  time, because it stays completed. The editor keeps the status.
+- Reopening a follow-up or removing it clears the time. An open follow-up
+  never has one.
+- Exports carry the time as an optional `followUp.completedAt`. Older
+  exports without it still import. App versions up to 1.1.1 ignore fields
+  they don't know, so they import new exports without the time.
+
+`test/data/follow_up_completed_at_test.dart` upgrades schema 1 to 4 fixtures
+to 5. It also checks that a failed schema-5 step leaves a usable schema-4
+file and the pre-migration copy.
+
 ## Tests and CI tied to these settings
 
 | Test | What it depends on | Update when |

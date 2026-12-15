@@ -105,7 +105,7 @@ class CrmService {
       contactName: _optional(draft.contactName),
       referenceNumbers: _references(draft.referenceNumbers),
       commitment: _optional(draft.commitment),
-      followUp: draft.followUp,
+      followUp: _completion(original.followUp, draft.followUp),
     );
     // A move resolves the target party in the same transaction (#74).
     final saved = target == null
@@ -119,6 +119,24 @@ class CrmService {
           );
     _changed();
     return saved;
+  }
+
+  /// The edited follow-up with its completion time (#101). It stays
+  /// completed through an edit, even of its date, as the editor keeps the
+  /// status, so the recorded time is kept; a reopened (or removed) follow-up
+  /// has none. One completed by the edit itself is completed now.
+  FollowUp? _completion(FollowUp? original, FollowUp? edited) {
+    if (edited == null || edited.status != FollowUpStatus.completed) {
+      return edited;
+    }
+    if (edited.completedAt != null) return edited;
+    final wasCompleted = original?.status == FollowUpStatus.completed;
+    return FollowUp(
+      dueAt: edited.dueAt,
+      hasTime: edited.hasTime,
+      status: FollowUpStatus.completed,
+      completedAt: wasCompleted ? original!.completedAt : clock.now(),
+    );
   }
 
   /// Deletes an interaction and returns it so the caller can offer undo.
@@ -212,7 +230,7 @@ class CrmService {
     if (expected != null) {
       return _setFollowUpStatus(id, expected, FollowUpStatus.completed);
     }
-    if (await interactions.completeFollowUp(id)) {
+    if (await interactions.completeFollowUp(id, at: clock.now())) {
       _changed();
     } else if (await interactions.get(id) == null) {
       throw const FollowUpConflict();
@@ -241,17 +259,24 @@ class CrmService {
       id,
       expected: current,
       status: status,
+      at: clock.now(),
     )) {
       throw const FollowUpConflict();
     }
     _changed();
   }
 
-  /// Completed follow-ups with the latest due dates first (at most [limit]).
-  /// There is no completion timestamp, so this stands in for "recently
-  /// completed".
-  Future<List<Interaction>> recentlyCompletedFollowUps({int limit = 20}) =>
-      interactions.completedFollowUps(limit: limit);
+  /// How far back "Recently completed" looks (#101).
+  static const recentlyCompletedWindow = Duration(days: 14);
+
+  /// Follow-ups completed within [window] of now, most recent first (#101).
+  Future<List<Interaction>> recentlyCompletedFollowUps({
+    Duration window = recentlyCompletedWindow,
+    int limit = 20,
+  }) => interactions.completedFollowUps(
+    since: clock.now().subtract(window),
+    limit: limit,
+  );
 
   /// Every match, best first.
   Future<List<Interaction>> searchInteractions(String query) async => [

@@ -57,7 +57,7 @@ void main() {
           (await service.getInteraction(item.id))!.followUp!.status,
           FollowUpStatus.completed,
         );
-        await service.reopenFollowUp(item.id, expected: open.complete());
+        await service.reopenFollowUp(item.id, expected: open.complete(_now));
         final reopened = (await service.getInteraction(item.id))!.followUp!;
         expect(reopened.status, FollowUpStatus.open);
         expect(reopened.dueAt, open.dueAt);
@@ -75,7 +75,7 @@ void main() {
         await service.interactions.save(item.copyWith(followUp: moved));
         final revision = service.revision.value;
         await expectLater(
-          service.reopenFollowUp(item.id, expected: open.complete()),
+          service.reopenFollowUp(item.id, expected: open.complete(_now)),
           throwsA(isA<FollowUpConflict>()),
         );
         final current = (await service.getInteraction(item.id))!.followUp!;
@@ -94,7 +94,7 @@ void main() {
         );
         await service.interactions.delete(item.id);
         await expectLater(
-          service.reopenFollowUp(item.id, expected: open.complete()),
+          service.reopenFollowUp(item.id, expected: open.complete(_now)),
           throwsA(isA<FollowUpConflict>()),
         );
         await expectLater(

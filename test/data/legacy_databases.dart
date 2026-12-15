@@ -7,7 +7,9 @@
 //   their indexes.
 // - v3 (d38ea74): the v2 schema with every timestamp rewritten to the fixed
 //   width `…ss.SSSSSSZ` form.
-// - v4 (216300f, current) adds follow_up_has_time and two indexes.
+// - v4 (216300f) adds follow_up_has_time and two indexes; the fixture gives
+//   'earlier' a due time.
+// - v5 (#101, current) adds follow_up_completed_at.
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const v1Schema = [
@@ -37,20 +39,31 @@ const v2Additions = [
   'CREATE INDEX references_value_search ON interaction_references(value_search)',
 ];
 
-/// Writes a fictional ledger at schema [version] (1, 2 or 3) to [path].
+/// What schema 4 added on top of schema 3 (follow-up time and two indexes).
+const v4Additions = [
+  'ALTER TABLE interactions ADD COLUMN follow_up_has_time INTEGER NOT NULL DEFAULT 0',
+  'CREATE INDEX interactions_timestamp_id ON interactions(timestamp DESC, id DESC)',
+  'CREATE INDEX interactions_follow_up ON interactions(follow_up_status, follow_up_due_at)',
+];
+
+/// Writes a fictional ledger at schema [version] (1 to 4) to [path].
 Future<void> writeLegacyDatabase(
   String path, {
   required int version,
   String? earlierTimestamp,
 }) async {
-  assert(version >= 1 && version <= 3);
+  assert(version >= 1 && version <= 4);
   sqfliteFfiInit();
   final db = await databaseFactoryFfi.openDatabase(
     path,
     options: OpenDatabaseOptions(singleInstance: false),
   );
   await db.execute('PRAGMA foreign_keys = ON');
-  for (final statement in [...v1Schema, if (version >= 2) ...v2Additions]) {
+  for (final statement in [
+    ...v1Schema,
+    if (version >= 2) ...v2Additions,
+    if (version >= 4) ...v4Additions,
+  ]) {
     await db.execute(statement);
   }
   // v1 and v2 stored variable-width text; v3 normalized it to fixed width.
@@ -138,6 +151,11 @@ Future<void> writeLegacyDatabase(
     await db.insert(
       'interaction_references',
       search({'interaction_id': 'earlier', 'value': reference}, ['value']),
+    );
+  }
+  if (version >= 4) {
+    await db.rawUpdate(
+      "UPDATE interactions SET follow_up_has_time = 1 WHERE id = 'earlier'",
     );
   }
   await db.setVersion(version);

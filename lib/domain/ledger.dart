@@ -148,6 +148,14 @@ class LedgerSnapshot {
                 followUp['status'],
                 'the follow-up status of $where',
               ),
+              // Optional (#101): absent from older exports, and dropped for
+              // an open follow-up.
+              completedAt: followUp['completedAt'] == null
+                  ? null
+                  : _date(
+                      followUp['completedAt'],
+                      'the follow-up completion time of $where',
+                    ),
             ),
     );
   }
@@ -168,6 +176,8 @@ class LedgerSnapshot {
             'dueAt': i.followUp!.dueAt.toUtc().toIso8601String(),
             'hasTime': i.followUp!.hasTime,
             'status': i.followUp!.status.name,
+            if (i.followUpCompletedAt case final at?)
+              'completedAt': at.toUtc().toIso8601String(),
           },
   };
 }

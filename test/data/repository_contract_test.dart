@@ -338,13 +338,109 @@ void main() {
               p.id,
             ).copyWith(followUp: FollowUp(dueAt: DateTime.utc(2027))),
           );
-          expect(await r.items.completeFollowUp('f'), isTrue);
-          expect(await r.items.completeFollowUp('f'), isFalse);
-          expect(await r.items.completeFollowUp('missing'), isFalse);
+          final at = DateTime.utc(2026, 12, 15, 9, 30, 0, 0, 123);
+          expect(await r.items.completeFollowUp('f', at: at), isTrue);
           expect(
-            (await r.items.get('f'))!.followUp!.status,
-            FollowUpStatus.completed,
+            await r.items.completeFollowUp('f', at: DateTime.utc(2027)),
+            isFalse,
           );
+          expect(await r.items.completeFollowUp('missing', at: at), isFalse);
+          final done = (await r.items.get('f'))!;
+          expect(done.followUp!.status, FollowUpStatus.completed);
+          expect(done.followUpCompletedAt, at, reason: 'kept, not moved');
+        });
+
+        test('reopening a follow-up clears its completion time', () async {
+          final r = await open();
+          final p = await r.parties.findOrCreate('P');
+          final pending = _item(
+            'f',
+            p.id,
+          ).copyWith(followUp: FollowUp(dueAt: DateTime.utc(2027)));
+          await r.items.save(pending);
+          await r.items.completeFollowUp('f', at: DateTime.utc(2026, 12));
+          await r.items.update(pending);
+          final reopened = (await r.items.get('f'))!;
+          expect(reopened.followUp!.status, FollowUpStatus.open);
+          expect(reopened.followUpCompletedAt, isNull);
+          expect(
+            FollowUp(
+              dueAt: DateTime.utc(2027),
+              completedAt: DateTime.utc(2026),
+            ).completedAt,
+            isNull,
+            reason: 'an open follow-up never has one',
+          );
+        });
+
+        test('completed follow-ups, most recently completed first', () async {
+          final r = await open();
+          final p = await r.parties.findOrCreate('P');
+          Future<void> add(String id, DateTime due, {DateTime? done}) async {
+            await r.items.save(
+              _item(id, p.id).copyWith(followUp: FollowUp(dueAt: due)),
+            );
+            if (done != null) {
+              await r.items.completeFollowUp(id, at: done);
+            }
+          }
+
+          await add('open', DateTime.utc(2026, 12, 20));
+          await add(
+            'old',
+            DateTime.utc(2026, 11, 1),
+            done: DateTime.utc(2026, 11, 2),
+          );
+          await add(
+            'recent',
+            DateTime.utc(2026, 10, 1),
+            done: DateTime.utc(2026, 12, 10),
+          );
+          await add(
+            'latest',
+            DateTime.utc(2026, 9, 1),
+            done: DateTime.utc(2026, 12, 14),
+          );
+          // Completed before schema 5 recorded the time.
+          await r.items.save(
+            _item('legacy-a', p.id).copyWith(
+              followUp: FollowUp(
+                dueAt: DateTime.utc(2026, 12, 1),
+                status: FollowUpStatus.completed,
+              ),
+            ),
+          );
+          await r.items.save(
+            _item('legacy-b', p.id).copyWith(
+              followUp: FollowUp(
+                dueAt: DateTime.utc(2026, 12, 5),
+                status: FollowUpStatus.completed,
+              ),
+            ),
+          );
+
+          Future<List<String>> ids({DateTime? since, int limit = 20}) async => [
+            for (final i in await r.items.completedFollowUps(
+              since: since,
+              limit: limit,
+            ))
+              i.id,
+          ];
+          expect(await ids(), [
+            'latest',
+            'recent',
+            'old',
+            'legacy-b',
+            'legacy-a',
+          ]);
+          expect(await ids(since: DateTime.utc(2026, 12, 1)), [
+            'latest',
+            'recent',
+          ]);
+          expect(await ids(since: DateTime.utc(2026, 12, 14)), [
+            'latest',
+          ], reason: 'the window includes its start');
+          expect(await ids(limit: 2), ['latest', 'recent']);
         });
 
         test(

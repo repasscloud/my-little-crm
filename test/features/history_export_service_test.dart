@@ -170,6 +170,28 @@ void main() {
     );
   });
 
+  test('party JSON keeps when a follow-up was completed (E2 + A6)', () async {
+    final service = CrmService.inMemory(clock: FixedClock(DateTime.utc(2026)));
+    final party = await service.parties.findOrCreate('Acme');
+    final done = DateTime.utc(2026, 11, 20, 9, 30);
+    await service.interactions.save(
+      Interaction(
+        id: 'done',
+        partyId: party.id,
+        summary: 'Sent the form',
+        timestamp: DateTime.utc(2026, 11, 1),
+        createdAt: DateTime.utc(2026, 11, 1),
+        followUp: FollowUp(dueAt: DateTime.utc(2026, 11, 15)).complete(done),
+      ),
+    );
+    final json = jsonDecode(
+      (await HistoryExportService(service).exportJson(party.id)).content,
+    ) as Map<String, dynamic>;
+    final followUp = json['interactions'][0]['followUp'] as Map;
+    expect(followUp['status'], 'completed');
+    expect(followUp['completedAt'], done.toIso8601String());
+  });
+
   test(
     'exports complete chronological JSON and a readable PDF document',
     () async {

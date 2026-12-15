@@ -26,7 +26,7 @@ A standard ZIP archive with exactly two entries:
   "format": "my-little-crm-backup",
   "formatVersion": 1,
   "encrypted": false,
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "appVersion": "1.1.2+18",
   "createdAt": "2026-12-01T09:30:00.000Z",
   "counts": {"parties": 2, "interactions": 3},
@@ -158,7 +158,7 @@ databases. It covers:
 - a missing manifest or database, an extra entry, and a broken manifest;
 - another format, a newer format or schema, and a schema or counts that
   don't match the file;
-- older schemas 1 to 3, upgraded in the temporary file;
+- older schemas 1 to 4, upgraded in the temporary file;
 - a missing search table, trigger, column or index, and a trigger that
   writes to a missing table, each refused with the live ledger untouched;
 - a search table whose module this SQLite lacks, rebuilt in the candidate
