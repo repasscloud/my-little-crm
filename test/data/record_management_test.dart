@@ -357,9 +357,9 @@ void main() {
         // after the parties and first interaction were already written.
         await expectLater(
           db.importLedger(
-            parties: const [
-              Party(id: 'p', name: 'P'),
-              Party(id: 'q', name: 'Q'),
+            parties: [
+              Party(id: 'p', name: 'P', createdAt: DateTime.utc(2026)),
+              Party(id: 'q', name: 'Q', createdAt: DateTime.utc(2026)),
             ],
             interactions: [
               good,
@@ -379,7 +379,7 @@ void main() {
         expect(await db.debugCount('interaction_search'), 0);
         // The ledger is still empty, so a corrected import is accepted.
         await db.importLedger(
-          parties: const [Party(id: 'p', name: 'P')],
+          parties: [Party(id: 'p', name: 'P', createdAt: DateTime.utc(2026))],
           interactions: [good],
         );
         expect((await service.searchInteractions('Imported')).single.id, 'ok');

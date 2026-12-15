@@ -119,8 +119,23 @@ void main() {
       'Contact 42', // contact substring
       'zzzz-no-match',
     ]) {
-      await measure('search "$query"', () => interactions.search(query));
+      await measure(
+        'search "$query" (first page of 50)',
+        () => interactions.search(query),
+      );
     }
+    final firstHits = await interactions.search('refund');
+    await measure(
+      'search "refund" next page (50, keyset)',
+      () => interactions.search(
+        'refund',
+        after: SearchCursor.after(firstHits.last),
+      ),
+    );
+    await measure(
+      'search "refund" every match (1.1.0 screen)',
+      () => interactions.search('refund', limit: null),
+    );
     expect(await interactions.count(), interactionCount);
 
     // Whole-ledger PDF report (#52): one timed run, it is too slow to repeat.

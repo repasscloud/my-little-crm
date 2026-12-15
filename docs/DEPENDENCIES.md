@@ -18,6 +18,10 @@ follows the `sqlite3` version in `pubspec.lock`).
 | `intl` | Localized dates (`lib/core/date_format.dart`) |
 | `pdf` | Party-history and whole-ledger PDF reports |
 | `file_picker` | Native save/open pickers for exports and imports |
+| `flutter_local_notifications` | Follow-up reminders as local notifications on Android, iOS and macOS (`lib/features/reminders/`, #43) |
+| `timezone` | Time-zone-aware times for scheduled reminders (`zonedSchedule` requires it) |
+| `flutter_timezone` | Reads the device's IANA time zone for `timezone` |
+| `iphone_duo` | iPhone Duo status bar column: side tabs, toolbar and Back on the closed outer display (#65); see `docs/IPHONE-DUO.md`. iOS-only plugin, a no-op elsewhere |
 | `sqflite_common` | The shared sqflite API the app and the factories use |
 | `sqflite_common_ffi_web` | SQLite in the browser for the Wasm web demo (`docs/WEB-DEMO.md`) |
 

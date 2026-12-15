@@ -171,6 +171,29 @@ ledgers grow well beyond this, the next steps are trigram FTS for metadata and a
 result limit; broad FTS matches such as `refund` spend most of their time
 loading every hit.
 
+#### Paged search (#69)
+
+Search now returns pages of 50 joined with the party name, ordered by
+(rank, timestamp DESC, id) with a keyset cursor, and the search screen debounces
+input by 250 ms. Same benchmark and machine, December 2026:
+
+| Operation | Median |
+|---|---:|
+| Search `CASE-24680`, first page | 39.2 ms |
+| Search `refund` (12,500 hits), first page | 48.6 ms |
+| Search `refund`, next page (keyset) | 57.1 ms |
+| Search `refund`, every match (what the 1.1.0 screen loaded) | 135.7 ms |
+| Search `Party 1234`, first page | 39.2 ms |
+| Search `Contact 42`, first page | 39.5 ms |
+| Search with no match | 37.5 ms |
+
+The first page of a broad match is now about 2.8× faster. The `LIKE` scans still
+set the floor of about 40 ms. The 1.1.0 screen also read each visible row's
+party separately. `test/data/search_paging_test.dart` counts the statements on
+10,000 synthetic interactions: one FTS dialect check per database, then 2 per
+page (the joined search and one batched reference read), with no party reads.
+The 1.1.0 path took 71 statements to show the first 50 rows.
+
 ### CI coverage (#35)
 
 `Flutter validation` runs on every pull request:
