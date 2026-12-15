@@ -241,6 +241,105 @@ The next launch upgrades the restored file again, writing a new backup first.
 fixture files, including a WAL-mode file and these restore steps followed
 literally.
 
+## Follow-up reminders (local notifications)
+
+Open follow-ups get one local notification each (#43), scheduled on the
+device with [`flutter_local_notifications`](https://pub.dev/packages/flutter_local_notifications).
+No server or push service is involved. The code is in `lib/features/reminders/`.
+
+**When a reminder fires**
+
+- Timed follow-ups fire at their due time.
+- All-day follow-ups fire at 09:00 local time on the due day
+  (`allDayReminderHour`). If that time has already passed (for example, an
+  all-day follow-up added for today in the afternoon), no reminder is
+  scheduled for it.
+- At most 60 reminders are scheduled at once: the soonest ones. iOS keeps only
+  64 pending notifications per app, and some Samsung devices cap alarms at
+  500. The rest are scheduled as earlier ones fire or are completed. While
+  the window is full, a one-shot timer reconciles one second after its
+  earliest reminder fires, which lets the next one in. The window moves only
+  while the app is running. While it is closed, it moves at the next launch
+  or resume, so with more than 60 future reminders, the ones past the cutoff
+  may not fire until the app is opened again. Overdue reminders that are
+  still pending (see below) count toward iOS's 64, so the future window
+  shrinks until they are delivered.
+
+**How reminders stay in step with records.** `ReminderReconciler` compares the
+open follow-ups with the platform's pending notifications at startup, after
+every change, and when the app resumes. It schedules new reminders,
+reschedules changed ones and cancels completed, deleted or rescheduled ones.
+
+- A pending reminder is never cancelled just because its time has passed.
+  Android schedules inexactly, so it may not have been delivered yet. It
+  stays until the platform delivers it (a delivered one-shot notification
+  leaves the pending list), unless its follow-up is completed, deleted or
+  moved to another time, or it is more than 24 hours overdue
+  (`overdueReminderGrace`). The 24-hour limit stops an entry that will never
+  fire from holding a slot for ever.
+- While undelivered overdue entries take room, the window can shrink to
+  nothing. The reconciler then checks again within 5 minutes
+  (`constrainedRetryInterval`) instead of waiting for the next due time, so
+  freed slots are reused promptly. A reminder that this run held back for
+  lack of room until its time passed was never scheduled, so it cannot have
+  been delivered. It fires 5 seconds after the next reconcile that has room
+  (`lateReminderDelay`), within the 24 hours. Only held-back reminders are
+  tracked, in memory, so nothing fires twice. The trade-off: one held back by
+  a run that has since been closed is not fired late.
+
+- Notification ids are a 31-bit FNV-1a hash of the interaction UUID.
+- If two UUIDs hash to the same id, the next free id is taken, visiting
+  interactions in id order.
+- The payload holds the interaction id, the fire time (all-day reminders also
+  carry the time-zone name) and a hash of the text, so any change is detected.
+
+**Time zones.** The device zone comes from `flutter_timezone` and is applied
+with the `timezone` package. It is re-read on resume. If the zone changed,
+all-day reminders are rescheduled to 09:00 in the new zone. Timed reminders
+stay at the same instant.
+
+**Opening a record from a reminder.** Tapping a reminder opens the party
+history with that interaction highlighted. This works whether the app is
+running or was launched by the notification (`getNotificationAppLaunchDetails`).
+
+**Privacy: what shows on the lock screen.** A reminder shows only the party
+name (up to 60 characters) and the summary (up to 120). It never shows the
+contact name, reference numbers or commitment. Even so, party names and
+summaries can be sensitive:
+
+- **Android:** the channel uses `NotificationVisibility.private`, so a secure
+  lock screen shows only that a notification exists.
+- **iOS and macOS:** what the lock screen shows follows the system's
+  "Show Previews" setting, which defaults to *When Unlocked*.
+
+There is no in-app setting to hide details yet. People who want none at all
+can turn reminders off in the system settings.
+
+**Permissions.** The app never asks at launch. It asks once per session, the
+first time a saved follow-up needs a reminder.
+
+- If notifications are not allowed, the Follow-ups screen shows a hint with
+  three buttons: **Allow notifications** (asks again), **Settings** (opens the
+  app's notification settings) and **Not now** (hides the hint for the
+  session).
+- Denial never blocks anything. Follow-ups work as before.
+- The OS limits repeat prompts: iOS asks only once, and Android stops asking
+  after two denials. After that, **Settings** is the way back.
+
+| Platform | Reminders | Setup and limits |
+| --- | --- | --- |
+| Android | Yes | Android 13+ asks for `POST_NOTIFICATIONS` (declared by the plugin). `RECEIVE_BOOT_COMPLETED` and the plugin's `ScheduledNotificationReceiver` and `ScheduledNotificationBootReceiver` (in `AndroidManifest.xml`) reschedule after a reboot or an app update. Scheduling is **inexact** (`inexactAllowWhileIdle`), so no `SCHEDULE_EXACT_ALARM` permission is needed; a reminder can arrive some minutes late. Some vendors' battery savers (Xiaomi, Huawei and others) can delay or drop reminders while the app is not running. The plugin needs `compileSdk = 37` and core library desugaring (`android/app/build.gradle.kts`). |
+| iOS | Yes | `AppDelegate.swift` sets the `UNUserNotificationCenter` delegate, so reminders show in the foreground and taps reach the app. Pending notifications are capped at 64 per app (see above). The simulator has no way to grant notification permission from the command line. |
+| macOS | Yes | The plugin sets the notification delegate itself. No entitlement is needed: notifications work in the App Sandbox. |
+| Windows | No (does nothing) | The plugin supports Windows toasts, but managing scheduled ones without MSIX package identity needs extra setup (`groupName`, a GUID). It has not been verified here, so reminders are off. The plugin's native code still compiles into the Windows build. |
+| Linux | No (does nothing) | The plugin cannot schedule notifications on Linux (there is no scheduler API), and it cannot report a launch from a notification. |
+| Web and demo | No (does nothing) | The demo (`DEMO_MODE`, and every web build) uses `NoopReminderScheduler`: it never asks for permission or schedules anything. Browsers cannot schedule notifications anyway. |
+
+`integration_test/reminders_native_test.dart` is a manual smoke test of the
+native scheduler. Run it only on a disposable iOS simulator or Android
+emulator, never against the macOS app, because that is the real app's
+notification identity.
+
 ### Schema versions
 
 | Version | Adds |

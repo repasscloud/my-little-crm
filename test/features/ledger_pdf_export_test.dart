@@ -9,8 +9,9 @@ import 'package:my_little_crm/domain/models.dart';
 import 'package:my_little_crm/features/export/history_export_service.dart';
 
 Future<CrmService> _ledger({int parties = 3, int perParty = 4}) async {
+  // Local noon, so the report's local date is 16 Nov in every time zone.
   final service = CrmService.inMemory(
-    clock: FixedClock(DateTime.utc(2026, 11, 16)),
+    clock: FixedClock(DateTime(2026, 11, 16, 12).toUtc()),
   );
   // Created out of name order, so the report has to sort them.
   for (final name in [
@@ -96,6 +97,7 @@ void main() {
       final pages = _pageCount(
         await HistoryExportService.renderPdf(
           font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+          boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
           sections: HistoryExportService(service).ledgerSections(
             (await service.snapshot()).parties,
             (await service.snapshot()).interactions,
@@ -117,6 +119,7 @@ void main() {
 
     final bytes = await HistoryExportService.renderPdf(
       font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+      boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
       sections: [section],
       generatedAt: '2026-11-16T00:00:00.000Z',
       contents: false,
@@ -184,6 +187,7 @@ void main() {
       await expectLater(
         HistoryExportService.renderPdf(
           font: await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+          boldFont: await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
           sections: sections,
           generatedAt: '2026-11-16T00:00:00.000Z',
           contents: true,

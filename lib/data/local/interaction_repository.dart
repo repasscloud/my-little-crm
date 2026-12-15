@@ -24,14 +24,28 @@ class LocalInteractionRepository implements InteractionRepository {
   Future<void> saveAll(List<Interaction> values) =>
       _database.saveInteractions(values);
   @override
-  Future<List<Interaction>> search(String query) => query.trim().isEmpty
-      ? Future.value(const [])
-      : _database.searchInteractions(query.trim());
+  Future<List<SearchEntry>> search(
+    String query, {
+    int? limit = 50,
+    SearchCursor? after,
+  }) => _database.searchEntries(query, limit: limit, after: after);
   @override
   Future<List<Interaction>> forParty(PartyId partyId) =>
       _database.interactionsForParty(partyId);
   @override
   Future<List<Interaction>> openFollowUps() => _database.openFollowUps();
+  @override
+  Future<bool> setFollowUpStatus(
+    InteractionId id, {
+    required FollowUp expected,
+    required FollowUpStatus status,
+    required DateTime at,
+  }) => _database.setFollowUpStatus(
+    id,
+    expected: expected,
+    status: status,
+    at: at,
+  );
   @override
   Future<List<InteractionEntry>> recent({
     int limit = 50,

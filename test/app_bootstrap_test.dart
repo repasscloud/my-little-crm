@@ -236,4 +236,33 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _settle(tester);
   });
+
+  testWidgets('wraps the ready app with the service onReady saw and passes '
+      'the navigator key (reminders, B3 + A3)', (tester) async {
+    final opener = _Opener();
+    final key = GlobalKey<NavigatorState>();
+    CrmService? ready;
+    CrmService? wrapped;
+    await tester.pumpWidget(
+      AppBootstrap(
+        demo: false,
+        openDatabase: opener.call,
+        navigatorKey: key,
+        onReady: [(service) async => ready = service],
+        wrapApp: (service, app) {
+          wrapped = service;
+          return KeyedSubtree(key: const Key('wrapper'), child: app);
+        },
+      ),
+    );
+    await _settle(tester);
+    expect(find.byKey(const Key('wrapper')), findsOneWidget);
+    expect(find.byType(MyLittleCrmApp), findsOneWidget);
+    expect(wrapped, isNotNull);
+    expect(wrapped, same(ready));
+    expect(key.currentState, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    await _settle(tester);
+    expect(opener.openCount, 0);
+  });
 }
