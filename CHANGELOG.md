@@ -99,7 +99,7 @@ data-safety fixes.
 
 ### Changed
 
-- **The logo is in the header** of the desktop apps, beside the name.
+- **The logo is in the header**, beside the name.
 - **The interaction editor has room to breathe**: its boxes no longer touch or
   overlap their labels, and **Save** and **Delete** stay in view below the
   form instead of scrolling away. **Attach files** sits beside the title.
