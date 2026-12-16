@@ -228,7 +228,6 @@
   "loadInteractionsFailed": "Could not load interactions. Please try again.",
   "noInteractionsYet": "No interactions yet",
   "noInteractionsYetBody": "Record a call, email or visit, with any promise or follow-up that came out of it.",
-  "recordFirst": "Record your first interaction",
   "loadMoreFailed": "Couldn't load more",
   "loadingMoreInteractions": "Loading more interactions",
   "followUpCompletedDue": "Follow-up completed (due {when})",

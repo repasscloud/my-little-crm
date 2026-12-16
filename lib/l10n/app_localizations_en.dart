@@ -435,9 +435,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Record a call, email or visit, with any promise or follow-up that came out of it.';
 
   @override
-  String get recordFirst => 'Record your first interaction';
-
-  @override
   String get loadMoreFailed => 'Couldn\'t load more';
 
   @override

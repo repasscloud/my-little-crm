@@ -441,9 +441,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Registre uma ligação, um e-mail ou uma visita, com as promessas ou acompanhamentos que surgiram.';
 
   @override
-  String get recordFirst => 'Registre sua primeira interação';
-
-  @override
   String get loadMoreFailed => 'Não foi possível carregar mais';
 
   @override

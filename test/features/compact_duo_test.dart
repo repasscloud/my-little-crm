@@ -9,6 +9,7 @@ import 'package:my_little_crm/domain/models.dart';
 import 'package:my_little_crm/features/interactions/interaction_editor.dart';
 import 'package:my_little_crm/features/interactions/recent_interactions_list.dart';
 import 'package:my_little_crm/features/parties/party_history_screen.dart';
+import 'package:my_little_crm/features/search/search_screen.dart';
 
 // Window sizes and insets: the iPhone Duo simulator's (from
 // package:iphone_duo/testing.dart) and synthetic ones, as regression
@@ -132,6 +133,79 @@ void main() {
     },
     simulators: const [DuoSimulator.closed],
   );
+
+  testDuoWidgets(
+    'open Duo on its side: the buttons stand in the column, under the clock',
+    (tester, duo) async {
+      await _pump(tester, await _service());
+      final columnLeft = _windowWidth(tester) - duo.insets.right;
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip('More options'), findsNothing);
+      final add = find.byTooltip('Add interaction');
+      final more = find.byTooltip('More');
+      final tabs = find.bySemanticsLabel(RegExp('^Parties'));
+      for (final button in [add, more, tabs]) {
+        expect(button, findsOneWidget);
+        expect(tester.getCenter(button).dx, greaterThan(columnLeft));
+      }
+      expect(tester.getRect(add).bottom, lessThan(tester.getRect(more).top));
+      expect(tester.getRect(more).bottom, lessThan(tester.getRect(tabs).top));
+
+      // List and detail still sit side by side, clear of the column.
+      await tester.tap(find.textContaining('Note 11'));
+      await tester.pumpAndSettle();
+      final detail = tester.getRect(find.byType(PartyHistoryScreen));
+      expect(find.byType(RecentInteractionsList), findsOneWidget);
+      expect(detail.right, lessThanOrEqualTo(columnLeft));
+      await tester.tap(tabs);
+      await tester.pumpAndSettle();
+      expect(find.text('Filter parties'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    simulators: const [DuoSimulator.onItsSide],
+  );
+
+  testDuoWidgets(
+    'the tabs stay clear of New and the overflow with the keyboard up',
+    (tester, duo) async {
+      await _pump(tester, await _service());
+      await tester.tap(find.bySemanticsLabel(RegExp('^Search')).last);
+      await tester.pumpAndSettle();
+      final firstTab = find.bySemanticsLabel(RegExp('^Interactions')).last;
+      final before = tester.getRect(firstTab);
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(firstTab), before);
+      expect(
+        before.top,
+        greaterThanOrEqualTo(tester.getRect(find.byTooltip('More')).bottom),
+      );
+      // The page itself still ends above the keyboard.
+      expect(
+        tester.getRect(find.byType(SearchScreen)).bottom,
+        lessThanOrEqualTo(duo.window.height - 300),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    simulators: const [DuoSimulator.closed, DuoSimulator.onItsSide],
+  );
+
+  testDuoWidgets('New is a coloured round button in the column', (
+    tester,
+    duo,
+  ) async {
+    await _pump(tester, await _service());
+    final button = tester.widget<SideToolbarButton>(
+      find.widgetWithIcon(SideToolbarButton, Icons.add),
+    );
+    final scheme = Theme.of(tester.element(find.byType(RecentInteractionsList)))
+        .colorScheme;
+    expect(button.backgroundColor, scheme.primary);
+    expect(button.foregroundColor, scheme.onPrimary);
+  }, simulators: const [DuoSimulator.closed, DuoSimulator.onItsSide]);
 
   testWidgets('a column on the left (the other side) is used the same way', (
     tester,

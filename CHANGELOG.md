@@ -78,11 +78,11 @@ data-safety fixes.
   timelines: party, summary, then date and method, and follow-up states
   written in words ("Follow-up overdue (was due …)").
 - **Helpful empty, loading and error states** on every screen (#117), such as
-  "You're all caught up" on Follow-ups and a button to record your first
-  interaction. Errors offer **Try again**.
-- **iPhone Duo closed display** (#112): on the outer display, the navigation,
-  Add and More options move into the system's side column instead of
-  sitting under it. Other devices are unchanged. See `docs/IPHONE-DUO.md`.
+  "You're all caught up" on Follow-ups. Errors offer **Try again**.
+- **iPhone Duo** (#112, #113): closed, or open on its side, the navigation, Add
+  and More options stand in the system's side column, under the clock. Add is
+  a coloured round button. Open flat, the interaction editor uses the width of
+  the screen. Other devices are unchanged. See `docs/IPHONE-DUO.md`.
 - **Split View and folds** (#105): the list and detail panes share the window
   in proportion, fall back to one pane when two won't fit, and keep content
   clear of a hinge or fold.

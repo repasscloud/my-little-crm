@@ -87,14 +87,10 @@ class EmptyView extends StatelessWidget {
     required this.icon,
     required this.title,
     this.message,
-    this.action,
   });
   final IconData icon;
   final String title;
   final String? message;
-
-  /// The next step, usually a [FilledButton].
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -134,10 +130,6 @@ class EmptyView extends StatelessWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-              ],
-              if (action != null) ...[
-                const SizedBox(height: AppSpace.l),
-                action!,
               ],
             ],
           ),

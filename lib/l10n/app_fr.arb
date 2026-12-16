@@ -120,7 +120,6 @@
   "loadInteractionsFailed": "Impossible de charger les échanges. Veuillez réessayer.",
   "noInteractionsYet": "Aucun échange pour l’instant",
   "noInteractionsYetBody": "Notez un appel, un e-mail ou une visite, avec les promesses ou suivis qui en découlent.",
-  "recordFirst": "Notez votre premier échange",
   "loadMoreFailed": "Impossible d’en charger plus",
   "loadingMoreInteractions": "Chargement d’autres échanges",
   "followUpCompletedDue": "Suivi terminé (échéance : {when})",

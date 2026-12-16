@@ -98,7 +98,10 @@ class _EditorRoute extends PopupRoute<void> {
               ? _dialog(
                   animation,
                   child,
-                  short: constraints.maxHeight < _shortHeight,
+                  short:
+                      constraints.maxHeight -
+                          MediaQuery.viewInsetsOf(context).bottom <
+                      _shortHeight,
                 )
               : _sheet(context, animation, child),
         ),
@@ -597,7 +600,12 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
   /// room, so the whole form shows without scrolling; a sheet, or large
   /// text, stacks them. One keyed [Wrap] either way, so a resize or fold
   /// moves fields without losing what is focused or typed.
+  ///
+  /// The key matters: what stands before and after it in the form changes
+  /// as the keyboard rises. Without it the fields were rebuilt then, which
+  /// lost the focus and closed the keyboard at once.
   Widget _fields(BuildContext context) => LayoutBuilder(
+    key: const ValueKey('form-fields'),
     builder: (context, constraints) {
       final full = constraints.maxWidth;
       final sideBySide =
@@ -769,9 +777,12 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
     ),
   );
 
-  /// Phones, either way up: less space around things, more for the fields.
+  /// Phones, either way up, and whenever the keyboard is up: less space
+  /// around things, more for the fields.
   bool _compact(BuildContext context) =>
-      !widget.inDialog || MediaQuery.sizeOf(context).height < _shortHeight;
+      !widget.inDialog ||
+      widget.keyboardUp ||
+      MediaQuery.sizeOf(context).height < _shortHeight;
 
   Widget _header(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpace.s),

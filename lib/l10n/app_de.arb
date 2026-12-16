@@ -120,7 +120,6 @@
   "loadInteractionsFailed": "Kontakte konnten nicht geladen werden. Bitte versuche es erneut.",
   "noInteractionsYet": "Noch keine Kontakte",
   "noInteractionsYetBody": "Erfasse einen Anruf, eine E-Mail oder einen Besuch, samt Zusagen oder Wiedervorlagen.",
-  "recordFirst": "Ersten Kontakt erfassen",
   "loadMoreFailed": "Weitere konnten nicht geladen werden",
   "loadingMoreInteractions": "Weitere Kontakte werden geladen",
   "followUpCompletedDue": "Wiedervorlage erledigt (fällig: {when})",

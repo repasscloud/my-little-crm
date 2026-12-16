@@ -420,9 +420,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '전화, 이메일, 방문 내용과 그때 정한 약속이나 후속 조치를 기록해 보세요.';
 
   @override
-  String get recordFirst => '첫 기록 남기기';
-
-  @override
   String get loadMoreFailed => '더 불러오지 못했습니다';
 
   @override

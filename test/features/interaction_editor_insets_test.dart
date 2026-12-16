@@ -146,6 +146,65 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final duo in const [
+      DuoSimulator.phone,
+      DuoSimulator.closed,
+      DuoSimulator.onItsSide,
+      DuoSimulator.upright,
+    ]) {
+      for (final key in const ['party-name', 'summary', 'phone-number']) {
+        testWidgets('the keyboard stays up for $key on $duo', (tester) async {
+          setUpService();
+          duo.applyTo(tester);
+          device.value = duo.device;
+          await open(tester);
+          final field = find.byWidgetPredicate(
+            (w) => w is TextFormField && (w.key as ValueKey?)?.value == key,
+          );
+          final text = find.descendant(
+            of: field,
+            matching: find.byType(EditableText),
+          );
+          await tester.ensureVisible(field);
+          await tester.pumpAndSettle();
+          await tester.tap(field);
+          await tester.pump();
+          final before = tester.state(text);
+          // It rises a little at a time, and goes the same way.
+          for (final height in const [20.0, 150.0, 300.0]) {
+            await keyboard(tester, height);
+            // The same field, still focused: rebuilding it closed the
+            // keyboard as soon as it opened.
+            expect(tester.state(text), same(before));
+            expect(tester.testTextInput.isVisible, isTrue);
+          }
+          tester.testTextInput.enterText('Typed');
+          await tester.pumpAndSettle();
+          expect(tester.widget<EditableText>(text).controller.text, 'Typed');
+          await keyboard(tester, 0);
+          expect(tester.state(text), same(before));
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('open flat on its side: the editor is wide, across the fold', (
+      tester,
+    ) async {
+      setUpService();
+      DuoSimulator.onItsSide.applyTo(tester);
+      device.value = DuoSimulator.onItsSide.device;
+      await open(tester);
+      final rect = dialogRect(tester);
+      expect(rect.width, greaterThan(700));
+      expect(rect.right, lessThanOrEqualTo(951 - 84));
+      // Two fields to a row.
+      expect(
+        tester.getRect(find.byKey(const ValueKey('field-method'))).top,
+        tester.getRect(find.byKey(const ValueKey('field-party'))).top,
+      );
+    });
+
     testWidgets('a hardware keyboard (no inset) gets no bar', (tester) async {
       setUpService();
       DuoSimulator.phone.applyTo(tester);

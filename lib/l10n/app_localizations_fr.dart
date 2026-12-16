@@ -442,9 +442,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Notez un appel, un e-mail ou une visite, avec les promesses ou suivis qui en découlent.';
 
   @override
-  String get recordFirst => 'Notez votre premier échange';
-
-  @override
   String get loadMoreFailed => 'Impossible d’en charger plus';
 
   @override

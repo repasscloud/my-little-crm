@@ -120,7 +120,6 @@
   "loadInteractionsFailed": "Impossibile caricare le interazioni. Riprova.",
   "noInteractionsYet": "Ancora nessuna interazione",
   "noInteractionsYetBody": "Registra una chiamata, un’e-mail o una visita, con eventuali promesse o promemoria.",
-  "recordFirst": "Registra la prima interazione",
   "loadMoreFailed": "Impossibile caricare altro",
   "loadingMoreInteractions": "Caricamento di altre interazioni",
   "followUpCompletedDue": "Promemoria completato (scadenza: {when})",

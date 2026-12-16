@@ -828,12 +828,6 @@ abstract class AppLocalizations {
   /// **'Record a call, email or visit, with any promise or follow-up that came out of it.'**
   String get noInteractionsYetBody;
 
-  /// No description provided for @recordFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'Record your first interaction'**
-  String get recordFirst;
-
   /// No description provided for @loadMoreFailed.
   ///
   /// In en, this message translates to:

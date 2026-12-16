@@ -13,12 +13,15 @@ verified (#56, #64, #65, #66).
   Duo on its side) comes from [`iphone_duo`](https://pub.dev/packages/iphone_duo).
   `DuoScope` sits outermost in `MaterialApp.builder`
   (`lib/app.dart`). It reads iOS 27.1's `verticalBarEdge` through its plugin,
-  and on other platforms or older iOS it reads the safe area. On a compact
+  and on other platforms or older iOS it reads the safe area. On any
   window with a column (`SideTabBar.show(context)`):
   - the four destinations, with the overdue count in the Follow-ups label and
     badge, become a `SideTabBar` capsule in the column;
-  - New (`DuoAction` "Add interaction") and the export/import overflow
-    (`DuoMenuItem`s behind "…") stand in the column through `DuoAppBar`;
+  - New (a coloured `SideToolbarButton`, "Add interaction") and the
+    export/import overflow (`DuoMenuItem`s behind "…") stand in the column
+    through `SideToolbar`;
+  - open on its side, the list and detail panes take the space the rail would
+    have used;
   - a pushed party history's Back and its actions (export, rename, merge,
     delete) also go into the column through `DuoAppBar`;
   - the bottom `NavigationBar`, the floating button and the app bar's popup
@@ -67,11 +70,11 @@ verified (#56, #64, #65, #66).
   unverified on the simulator: the open Duo, landscape, the native iOS "…"
   `UIMenu`, and the Back button in the column. They are covered by widget
   tests only.
-- The open Duo on its side (expanded, with the column on the right) keeps the
-  rail and two panes. Its tabs and actions do not move into the column yet.
 - `DuoDevice.fold` is not yet passed to `splitPanes`, so on the open Duo the
   pane divider is not placed on the fold.
-- No real device was tested.
+- On a real iPhone Duo (iOS 27.2.1, 16 December 2026), closed and open on its
+  side were tried by hand. That found the keyboard closing as soon as it
+  opened, a half-width editor and a rail on the wrong side, all since fixed.
 
 ## Editor: keyboard bar and folds (#67)
 
@@ -80,7 +83,8 @@ verified (#56, #64, #65, #66).
   - otherwise the first non-cutout `MediaQuery.displayFeatures` entry (Android foldables).
   - It never reads the hinge angle.
 - **Fold across the window** (the Duo upright or as a tabletop, a flip phone half open): the editor dialog gets the part above the fold, and the keyboard rises below it. A keyboard taller than that lower part pushes the form up. The larger of the two is used, never their sum.
-- **Fold down the window** (on its side, or as a book): the end half.
+- **Open flat** (the fold reported but not active): the whole screen, across the fold.
+- **Fold down the window** (part folded, as a book): the end half.
 - **No signal:** unchanged.
 - **Keyboard bar:** Save, Follow-up and Done appear whenever an on-screen keyboard is up, on every phone and in the dialog, because the form's own Save is then usually under the keyboard. A hardware keyboard reports no inset, so it gets no bar. Save is the editor's own `save()`: it validates, focuses the first field to fix, and runs once.
 - **Verified on the iPhone Duo simulator:** closed only. The open and tabletop postures are covered by widget tests with the package's `DuoSimulator` presets; they still need checking on a device.

@@ -11,7 +11,9 @@ typedef EditorFold = ({Rect rect, Axis axis});
 ///
 /// * the iPhone Duo's fold region from `iphone_duo` (iOS 27.1 and later,
 ///   through `DuoScope`): `DuoDevice.regionsOf(context).fold`, its `frame`
-///   including the margins Apple keeps tappable things out of;
+///   including the margins Apple keeps tappable things out of. Only while
+///   the Duo is part folded: open flat, the screen is one surface and half of
+///   it is too narrow for the form;
 /// * `MediaQuery.displayFeatures` (Android foldables), ignoring cutouts, as
 ///   the list/detail panes do (#66).
 ///
@@ -19,7 +21,7 @@ typedef EditorFold = ({Rect rect, Axis axis});
 /// before. The hinge angle is never read.
 EditorFold? editorFold(BuildContext context) {
   final duo = DuoDevice.regionsOf(context).fold;
-  if (duo != null) return (rect: duo.frame, axis: duo.axis);
+  if (duo != null && duo.isActive) return (rect: duo.frame, axis: duo.axis);
   for (final feature in MediaQuery.displayFeaturesOf(context)) {
     if (feature.type == DisplayFeatureType.cutout) continue;
     final bounds = feature.bounds;

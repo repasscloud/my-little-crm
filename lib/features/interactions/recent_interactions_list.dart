@@ -18,15 +18,12 @@ class RecentInteractionsList extends StatefulWidget {
     super.key,
     required this.service,
     required this.onOpen,
-    this.onCreate,
     this.selectedId,
     this.pageSize = 50,
   });
   final CrmService service;
   final ValueChanged<InteractionEntry> onOpen;
 
-  /// Opens the editor for a first record, from the empty state.
-  final VoidCallback? onCreate;
   final InteractionId? selectedId;
   final int pageSize;
   @override
@@ -144,13 +141,6 @@ class _RecentInteractionsListState extends State<RecentInteractionsList>
           icon: Icons.forum_outlined,
           title: l10n.noInteractionsYet,
           message: l10n.noInteractionsYetBody,
-          action: widget.onCreate == null
-              ? null
-              : FilledButton.icon(
-                  onPressed: widget.onCreate,
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.recordFirst),
-                ),
         );
     }
     final theme = Theme.of(context);

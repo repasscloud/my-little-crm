@@ -445,9 +445,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Erfasse einen Anruf, eine E-Mail oder einen Besuch, samt Zusagen oder Wiedervorlagen.';
 
   @override
-  String get recordFirst => 'Ersten Kontakt erfassen';
-
-  @override
   String get loadMoreFailed => 'Weitere konnten nicht geladen werden';
 
   @override

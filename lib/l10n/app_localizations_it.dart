@@ -439,9 +439,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Registra una chiamata, un’e-mail o una visita, con eventuali promesse o promemoria.';
 
   @override
-  String get recordFirst => 'Registra la prima interazione';
-
-  @override
   String get loadMoreFailed => 'Impossibile caricare altro';
 
   @override

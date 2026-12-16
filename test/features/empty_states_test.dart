@@ -12,12 +12,14 @@ CrmService _empty() =>
     CrmService.inMemory(clock: FixedClock(DateTime.utc(2026, 11, 15, 12)));
 
 void main() {
-  testWidgets('empty Interactions offers to record the first one, which '
-      'opens the editor', (tester) async {
+  testWidgets('empty Interactions explains itself, with one way to add', (
+    tester,
+  ) async {
     await tester.pumpWidget(MyLittleCrmApp(service: _empty()));
     await tester.pumpAndSettle();
     expect(find.text('No interactions yet'), findsOneWidget);
-    await tester.tap(find.text('Record your first interaction'));
+    expect(find.byIcon(Icons.add), findsOneWidget);
+    await tester.tap(find.text('Add interaction'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('party-name')), findsOneWidget);
   });

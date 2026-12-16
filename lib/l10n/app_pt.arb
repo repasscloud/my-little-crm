@@ -120,7 +120,6 @@
   "loadInteractionsFailed": "Não foi possível carregar as interações. Tente novamente.",
   "noInteractionsYet": "Nenhuma interação ainda",
   "noInteractionsYetBody": "Registre uma ligação, um e-mail ou uma visita, com as promessas ou acompanhamentos que surgiram.",
-  "recordFirst": "Registre sua primeira interação",
   "loadMoreFailed": "Não foi possível carregar mais",
   "loadingMoreInteractions": "Carregando mais interações",
   "followUpCompletedDue": "Acompanhamento concluído (prazo: {when})",

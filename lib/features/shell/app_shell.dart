@@ -293,7 +293,6 @@ class _AppShellState extends State<AppShell> with L10nState {
             service: service,
             selectedId: expanded ? _state.selectedInteraction : null,
             onOpen: _openInteraction,
-            onCreate: _add,
           ),
         );
         if (!expanded) return list;
@@ -456,10 +455,10 @@ class _AppShellState extends State<AppShell> with L10nState {
     );
   }
 
-  /// The compact body. The lists keep out of a side inset (a notch, or the
-  /// iPhone Duo's status bar column); in the column, the side tabs float over
-  /// that inset, so they wrap the [SafeArea] rather than sit inside it.
-  Widget _compactBody(
+  /// The body without a rail. The lists keep out of a side inset (a notch, or
+  /// the iPhone Duo's status bar column); in the column, the side tabs float
+  /// over that inset, so they wrap the [SafeArea] rather than sit inside it.
+  Widget _railFreeBody(
     Widget content, {
     required bool column,
     required int selectedIndex,
@@ -479,17 +478,31 @@ class _AppShellState extends State<AppShell> with L10nState {
       ],
       currentIndex: selectedIndex,
       onTap: _select,
-      child: safe,
+      // The tabs stay at the foot of the column, under the keyboard; moved
+      // up with the page they would cover New and the overflow.
+      child: Builder(
+        builder: (context) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: MediaQuery.removeViewInsets(
+            context: context,
+            removeBottom: true,
+            child: safe,
+          ),
+        ),
+      ),
     );
   }
 
   Widget _scaffold(_ShellLayout layout) {
     final compact = layout.sizeClass == WindowSizeClass.compact;
     final extended = layout.extendedRail;
-    // The status bar runs down a side of a compact window (the iPhone Duo
-    // closed): the tabs, New and the overflow move into that column, as iOS
-    // does (#65). Everywhere else the bars stay as they were.
-    final column = compact && SideTabBar.show(context);
+    // The status bar runs down a side (the iPhone Duo closed, or open on its
+    // side): the tabs, New and the overflow move into that column, under the
+    // clock, as iOS does (#65, #113). Everywhere else the bars stay as they
+    // were.
+    final column = layout.column;
     final transfer = LedgerTransfer(service);
     final backup = BackupRestore(service);
     final settings = SettingsScope.maybeOf(context);
@@ -499,17 +512,11 @@ class _AppShellState extends State<AppShell> with L10nState {
     final hints = showsShortcutHints(defaultTargetPlatform);
     final platform = defaultTargetPlatform;
     return Scaffold(
+      resizeToAvoidBottomInset: !column, // see _railFreeBody
       appBar: column
-          ? DuoAppBar(
-              title: const Text('My Little CRM'),
-              actions: [
-                DuoAction(
-                  icon: const Icon(Icons.add),
-                  tooltip: l10n.addInteraction,
-                  systemImage: 'plus',
-                  onPressed: add,
-                ),
-              ],
+          ? _ColumnAppBar(
+              addTooltip: l10n.addInteraction,
+              onAdd: add,
               menu: [
                 DuoMenuItem(
                   title: l10n.menuExportJsonLong,
@@ -658,8 +665,8 @@ class _AppShellState extends State<AppShell> with L10nState {
               icon: const Icon(Icons.add),
               label: Text(l10n.addInteraction),
             ),
-      body: compact
-          ? _compactBody(content, column: column, selectedIndex: selectedIndex)
+      body: compact || column
+          ? _railFreeBody(content, column: column, selectedIndex: selectedIndex)
           : Row(
               children: [
                 NavigationRail(
@@ -715,17 +722,23 @@ class _ShellLayout {
     required this.sizeClass,
     required this.extendedRail,
     required this.twoPane,
+    required this.column,
   });
 
   /// Lays out a window [width] wide. The panes are planned with the rail's
   /// nominal width; [ListDetailPanes] then splits the space actually left.
   factory _ShellLayout.of(BuildContext context, double width) {
     final sizeClass = WindowSizeClass.of(width);
+    final column =
+        SideTabBar.show(context) &&
+        (sizeClass == WindowSizeClass.compact ||
+            MediaQuery.sizeOf(context).height >= _columnMinHeight);
     if (sizeClass != WindowSizeClass.expanded) {
       return _ShellLayout(
         sizeClass: sizeClass,
         extendedRail: false,
         twoPane: false,
+        column: column,
       );
     }
     final padding = MediaQuery.paddingOf(context);
@@ -748,23 +761,80 @@ class _ShellLayout {
           null;
     }
 
+    if (column) {
+      return _ShellLayout(
+        sizeClass: sizeClass,
+        extendedRail: false,
+        twoPane: fits(0),
+        column: true,
+      );
+    }
     if (fits(extendedRailWidth)) {
       return _ShellLayout(
         sizeClass: sizeClass,
         extendedRail: true,
         twoPane: true,
+        column: false,
       );
     }
     return _ShellLayout(
       sizeClass: sizeClass,
       extendedRail: false,
       twoPane: fits(railWidth),
+      column: false,
     );
   }
 
   final WindowSizeClass sizeClass;
   final bool extendedRail;
   final bool twoPane;
+
+  /// Navigation and actions stand in the status bar's column, not in a rail
+  /// or bottom bar.
+  final bool column;
+
+  /// Room for the clock, New, the overflow and the four tabs in the column.
+  static const _columnMinHeight = 560.0;
+}
+
+/// The title across the top, with New and the overflow in the status bar's
+/// column. [DuoAppBar] does the same but cannot colour a button, and New is
+/// the main action here.
+class _ColumnAppBar extends StatelessWidget implements PreferredSizeWidget {
+  const _ColumnAppBar({
+    required this.addTooltip,
+    required this.onAdd,
+    required this.menu,
+  });
+  final String addTooltip;
+  final VoidCallback onAdd;
+  final List<DuoMenuItem> menu;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SideToolbar(
+      items: [
+        SideToolbarButton(
+          icon: const Icon(Icons.add),
+          iconSize: 24,
+          tooltip: addTooltip,
+          onPressed: onAdd,
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+        ),
+        SideToolbarMenuButton(items: menu),
+      ],
+      child: AppBar(
+        title: const Text('My Little CRM'),
+        automaticallyImplyLeading: false,
+        centerTitle: false,
+      ),
+    );
+  }
 }
 
 /// Escape on the shell: enabled only when [target] has something to close,
