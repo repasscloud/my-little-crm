@@ -171,7 +171,8 @@ for corrections, migration behavior, and remaining platform-acceptance limits.
 
 - [Platform settings](docs/PLATFORM-SETTINGS.md): app identity, where the
   database lives, upgrade copies, reminders and their permissions
-- [Languages](docs/LOCALIZATION.md): the translations and how to add one
+- [Languages and how to add one](docs/LOCALIZATION.md#adding-a-language): where
+  the translations are, and every file a new language needs
 - [Backup and restore](docs/BACKUP-RESTORE.md): the `.crmbackup` format and
   how restore checks a file
 - [Export formats](docs/EXPORT-FORMATS.md): the JSON exports

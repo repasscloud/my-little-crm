@@ -17,6 +17,7 @@ const appLanguages = {
   'es': 'Español',
   'fr': 'Français',
   'it': 'Italiano',
+  'ko': '한국어',
   'pt': 'Português',
 };
 

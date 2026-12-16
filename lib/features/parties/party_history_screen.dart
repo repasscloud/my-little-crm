@@ -490,12 +490,14 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen>
               const SizedBox(height: AppSpace.xs),
               TimelineMeta(interaction: item),
               if (item.contactName != null ||
+                  item.contactAddress != null ||
                   item.referenceNumbers.isNotEmpty ||
                   item.commitment != null) ...[
                 const SizedBox(height: AppSpace.xs),
                 Text(
                   [
                     if (item.contactName != null) item.contactName!,
+                    if (item.contactAddress != null) item.contactAddress!,
                     ...item.referenceNumbers,
                     if (item.commitment != null) item.commitment!,
                   ].join('\n'),

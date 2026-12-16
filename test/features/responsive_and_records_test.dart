@@ -100,7 +100,7 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing);
       expect(
         tester.getSize(find.byType(InteractionEditor)).width,
-        lessThanOrEqualTo(560),
+        lessThanOrEqualTo(800),
       );
     });
 
@@ -127,13 +127,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Quote call'));
       await tester.pumpAndSettle();
-      await _tapShown(tester, find.text('Delete interaction'));
+      await _tapShown(tester, find.bySemanticsLabel('Delete interaction'));
       expect(find.text('Delete this interaction?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.text('Edit interaction'), findsOneWidget);
 
-      await _tapShown(tester, find.text('Delete interaction'));
+      await _tapShown(tester, find.bySemanticsLabel('Delete interaction'));
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
       await tester.pumpAndSettle();
       expect(find.text('Interaction deleted'), findsOneWidget);

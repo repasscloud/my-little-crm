@@ -551,7 +551,7 @@ class _AppShellState extends State<AppShell> with L10nState {
               ],
             )
           : AppBar(
-              title: const Text('My Little CRM'),
+              title: const _AppTitle(),
               actions: [
                 PopupMenuButton<String>(
                   tooltip: l10n.moreOptions,
@@ -780,5 +780,38 @@ class _EscapeAction extends Action<ShellEscapeIntent> {
   Object? invoke(ShellEscapeIntent intent) {
     target()?.call();
     return null;
+  }
+}
+
+/// The app's name, with its logo in the desktop apps, whose windows don't
+/// otherwise show it. Phones keep the plain name.
+class _AppTitle extends StatelessWidget {
+  const _AppTitle();
+
+  @override
+  Widget build(BuildContext context) {
+    const name = Text('My Little CRM', overflow: TextOverflow.ellipsis);
+    final desktop =
+        !kIsWeb &&
+        switch (defaultTargetPlatform) {
+          TargetPlatform.macOS ||
+          TargetPlatform.windows ||
+          TargetPlatform.linux => true,
+          _ => false,
+        };
+    if (!desktop) return name;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.asset(
+          'assets/logo.png',
+          height: 28,
+          filterQuality: FilterQuality.medium,
+          excludeFromSemantics: true, // the name says it
+        ),
+        const SizedBox(width: 10),
+        const Flexible(child: name),
+      ],
+    );
   }
 }

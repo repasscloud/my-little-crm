@@ -132,6 +132,8 @@ class LedgerSnapshot {
         'the "method" of $where',
       ),
       contactName: _field<String?>(json, 'contactName', where),
+      // Optional: absent from older exports.
+      contactAddress: _field<String?>(json, 'contactAddress', where),
       summary: _field<String>(json, 'summary', where),
       referenceNumbers: [
         for (final r in _field<List<Object?>>(json, 'referenceNumbers', where))
@@ -167,6 +169,7 @@ class LedgerSnapshot {
     'createdAt': i.createdAt.toUtc().toIso8601String(),
     'method': i.method.name,
     'contactName': i.contactName,
+    if (i.contactAddress != null) 'contactAddress': i.contactAddress,
     'summary': i.summary,
     'referenceNumbers': i.referenceNumbers,
     'commitment': i.commitment,

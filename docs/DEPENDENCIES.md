@@ -29,6 +29,10 @@ follows the `sqlite3` version in `pubspec.lock`).
 | `archive` | The ZIP container of `.crmbackup` files (docs/BACKUP-RESTORE.md); already locked through `pdf` and `image` |
 | `crypto` | SHA-256 of the backup's database snapshot; already locked through `uuid`, `pdf` and `sqlite3` |
 
+Development only: `msix` (added for 1.2.0) can package the Windows app as an
+MSIX. Nothing uses it yet: there is no `msix_config`, and the Windows
+release is still a ZIP.
+
 Removed in v1.1.1, because none of them was used: `flutter_riverpod`
 (its only use was an empty `ProviderScope`), `go_router` (never imported;
 the app uses `Navigator`) and `cupertino_icons` (no `CupertinoIcons` usage).

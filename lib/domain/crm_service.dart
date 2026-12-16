@@ -47,6 +47,12 @@ class CrmService {
 
   void _changed() => revision.value++;
 
+  /// Letters, chats and others have no phone number or email address.
+  static String? _address(CommunicationMethod method, String? value) =>
+      method.usesPhoneNumber || method.usesEmailAddress
+      ? _optional(value)
+      : null;
+
   Future<Interaction> createInteraction(
     CreateInteractionCommand command,
   ) async {
@@ -68,6 +74,7 @@ class CrmService {
         timestamp: command.timestamp ?? now,
         method: command.method,
         contactName: _optional(command.contactName),
+        contactAddress: _address(command.method, command.contactAddress),
         referenceNumbers: _references(command.referenceNumbers),
         commitment: _optional(command.commitment),
         createdAt: now,
@@ -111,6 +118,7 @@ class CrmService {
       summary: command.summary.trim(),
       method: draft.method,
       contactName: _optional(draft.contactName),
+      contactAddress: _address(draft.method, draft.contactAddress),
       referenceNumbers: _references(draft.referenceNumbers),
       commitment: _optional(draft.commitment),
       followUp: _completion(original.followUp, draft.followUp),

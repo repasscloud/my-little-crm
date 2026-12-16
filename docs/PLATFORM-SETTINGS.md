@@ -367,6 +367,12 @@ notification identity.
 | 4 | `follow_up_has_time` and the home-list and follow-up indexes |
 | 5 | `follow_up_completed_at` and the `interactions_follow_up_completed` index (#101) |
 | 6 | `attachments` (name, size, order) and `attachment_chunks` (contents) |
+| 7 | `contact_address` and `contact_address_search` |
+
+**Schema 7:** `contact_address` is the phone number or email address an
+interaction used, as typed. `contact_address_search` is the same in lower
+case, and for a phone number only its digits and `+`, so search finds it
+however it is spaced. Older interactions keep NULL in both.
 
 **Schema 6:** attachment contents are stored in 512 KB pieces, because
 Android cannot read a row larger than about 2 MB. `attachment_chunks` has no

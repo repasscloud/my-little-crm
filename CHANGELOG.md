@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.2.0] - 2026-12-15
 
-File attachments, six languages, reminders, backup and restore, undo
+File attachments, seven languages, reminders, backup and restore, undo
 everywhere, a refreshed look that adapts to folds and split screens, and many
 data-safety fixes.
 
@@ -18,11 +18,22 @@ data-safety fixes.
   of files. Files are kept inside the app's own database, so backups include
   them and undoing a delete or merge brings them back. The JSON and PDF
   exports list file names only. The web demo saves a copy instead of opening.
-- **Languages** (#92): English, Deutsch, Español, Français, Italiano and
-  Português. The app follows the device's language; choose another under
+- **Phone number and email address**: an optional field in the interaction
+  editor, a phone number for Phone and SMS and an email address for Email. It
+  is shown in the party's history, found by search (however a number is
+  spaced) and included in exports and backups.
+- **Roomier interaction editor**: on a computer or tablet it is wider, with
+  fields side by side, so the whole form shows without scrolling, and the
+  notes box grows with the text. Phones get tighter spacing and more room for
+  the fields, either way up. On macOS the window opens at 1100 x 800 instead
+  of 800 x 600 and remembers its size and place.
+- **Languages** (#92): English, Deutsch, Español, Français, Italiano, 한국어
+  and Português. The app follows the device's language; choose another under
   **More options > Settings > Language**. Screens, dates, reminders and PDF
   reports are translated. The translations have not been reviewed by native
   speakers yet. See `docs/LOCALIZATION.md`.
+- **Korean in PDF reports**: records with Korean text can now be exported as
+  PDF, whatever language the app is in. They used to be refused.
 - **Follow-up reminders** (#108): each open follow-up gets a local
   notification on Android, iOS and macOS, at its due time, or at 09:00 on its
   day for all-day follow-ups. Tapping one opens the record, even when the
@@ -82,11 +93,13 @@ data-safety fixes.
 
 ### Changed
 
+- **The logo is in the header** of the desktop apps, beside the name.
 - **The interaction editor has room to breathe**: its boxes no longer touch or
   overlap their labels, and **Save** and **Delete** stay in view below the
   form instead of scrolling away. **Attach files** sits beside the title.
-- **Database schema 6** (#122 and attachments). The first launch after updating upgrades the
-  database once. Before it does, the app saves a copy beside it,
+- **Database schema 7** (completion times #122, attachments, and phone numbers
+  and email addresses). The first launch after updating upgrades the database
+  once. Before it does, the app saves a copy beside it,
   `crm.sqlite.pre-v4-<time>Z.bak` (#106). The upgrade is all-or-nothing: if it
   fails, the old database is left as it was. The newest 3 copies are kept.
   See "Copies made before a schema upgrade" in `docs/PLATFORM-SETTINGS.md`.

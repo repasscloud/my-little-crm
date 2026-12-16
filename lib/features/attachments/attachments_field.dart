@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/l10n.dart';
@@ -43,8 +44,12 @@ typedef OpenAttachment = Future<bool> Function(
 String attachmentSize(AppLocalizations l10n, int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
-  final megabytes = (bytes / (1024 * 1024)).toStringAsFixed(1);
-  return '${l10n.localeName == 'en' ? megabytes : megabytes.replaceAll('.', ',')} MB';
+  // The decimal mark of the app's language: 4.2 or 4,2.
+  final megabytes = NumberFormat(
+    '0.0',
+    l10n.localeName,
+  ).format(bytes / (1024 * 1024));
+  return '$megabytes MB';
 }
 
 IconData attachmentIcon(String name) =>

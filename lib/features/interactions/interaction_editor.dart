@@ -17,6 +17,9 @@ import '../../core/log.dart';
 /// Windows at least this wide use a dialog instead of a bottom sheet (#31).
 const editorDialogMinWidth = 600.0;
 
+/// Windows lower than this (a phone on its side) get tighter spacing.
+const _shortHeight = 480.0;
+
 /// Opens the interaction editor: a dialog in windows at least
 /// [editorDialogMinWidth] wide, a bottom sheet in narrower ones.
 ///
@@ -92,19 +95,32 @@ class _EditorRoute extends PopupRoute<void> {
       return EditorFoldFrame(
         child: Builder(
           builder: (context) => inDialog
-              ? _dialog(animation, child)
+              ? _dialog(
+                  animation,
+                  child,
+                  short: constraints.maxHeight < _shortHeight,
+                )
               : _sheet(context, animation, child),
         ),
       );
     },
   );
 
-  Widget _dialog(Animation<double> animation, Widget child) => FadeTransition(
+  Widget _dialog(
+    Animation<double> animation,
+    Widget child, {
+    required bool short,
+  }) => FadeTransition(
     opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
     child: SafeArea(
       child: Dialog(
+        // A phone on its side needs every row it can get.
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: short ? AppSpace.l : 40,
+          vertical: short ? AppSpace.s : 24,
+        ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(maxWidth: 800),
           child: child,
         ),
       ),
@@ -204,6 +220,25 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
   late final contact = TextEditingController(
     text: widget.existing?.contactName,
   );
+  // Kept apart, so trying another method and going back loses nothing. Only
+  // the one the chosen method uses is saved.
+  late final phone = TextEditingController(
+    text: widget.existing?.method.usesPhoneNumber ?? false
+        ? widget.existing?.contactAddress
+        : null,
+  );
+  late final email = TextEditingController(
+    text: widget.existing?.method.usesEmailAddress ?? false
+        ? widget.existing?.contactAddress
+        : null,
+  );
+
+  /// The phone number or email address for the chosen method, if it has one.
+  TextEditingController? get _address => method.usesPhoneNumber
+      ? phone
+      : method.usesEmailAddress
+      ? email
+      : null;
   late final references = TextEditingController(
     text: widget.existing?.referenceNumbers.join(', '),
   );
@@ -230,6 +265,7 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
     party.text.trim(),
     summary.text,
     contact.text,
+    _address?.text ?? '',
     references.text,
     commitment.text,
     timestamp,
@@ -324,6 +360,8 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
       party,
       summary,
       contact,
+      phone,
+      email,
       references,
       commitment,
     ]) {
@@ -371,6 +409,7 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
             timestamp: timestamp.toUtc(),
             method: method,
             contactName: contact.text,
+            contactAddress: _address?.text,
             referenceNumbers: referenceNumbers,
             commitment: commitment.text,
             followUpDueAt: followUp?.dueAt,
@@ -400,6 +439,7 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
               summary: summary.text,
               method: method,
               contactName: contact.text,
+              contactAddress: _address?.text,
               referenceNumbers: referenceNumbers,
               commitment: commitment.text,
               followUp: followUp,
@@ -553,6 +593,119 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
     );
   }
 
+  /// The text fields. In a dialog they sit side by side where there is
+  /// room, so the whole form shows without scrolling; a sheet, or large
+  /// text, stacks them. One keyed [Wrap] either way, so a resize or fold
+  /// moves fields without losing what is focused or typed.
+  Widget _fields(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final full = constraints.maxWidth;
+      final sideBySide =
+          widget.inDialog &&
+          full >= 480 &&
+          MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+      final half = sideBySide
+          ? ((full - AppSpace.l) / 2).floorToDouble()
+          : full;
+      // These two have long labels.
+      final lastRow = full >= 640 ? half : full;
+      final address = _address;
+      Widget field(String name, double width, Widget child) =>
+          SizedBox(key: ValueKey('field-$name'), width: width, child: child);
+      final summaryField = field('summary', full, _summaryField(context));
+      return Wrap(
+        spacing: AppSpace.l,
+        runSpacing: _compact(context) ? AppSpace.m : AppSpace.l,
+        children: [
+          field('party', half, _partyField()),
+          if (!sideBySide) summaryField,
+          field('method', half, _methodField()),
+          if (sideBySide) summaryField,
+          field('contact', address == null ? full : half, _contactField()),
+          if (address != null) field('address', half, _addressField(address)),
+          field('references', lastRow, _referencesField()),
+          field('commitment', lastRow, _commitmentField()),
+        ],
+      );
+    },
+  );
+
+  Widget _partyField() => RawAutocomplete<Party>(
+    textEditingController: party,
+    focusNode: _partyFocus,
+    displayStringForOption: (value) => value.name,
+    optionsBuilder: (value) => value.text.trim().isEmpty
+        ? const Iterable<Party>.empty()
+        : _parties.where(
+            (p) =>
+                p.name.toLowerCase().contains(value.text.trim().toLowerCase()),
+          ),
+    fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
+        TextFormField(
+          key: const Key('party-name'),
+          controller: controller,
+          focusNode: focusNode,
+          decoration: InputDecoration(
+            labelText: l10n.partyField,
+            helperMaxLines: 2,
+            helperText: widget.existing == null ? null : l10n.partyFieldHelp,
+          ),
+          validator: (s) =>
+              s == null || s.trim().isEmpty ? l10n.partyRequired : null,
+        ),
+    optionsViewBuilder: (context, onSelected, options) => Align(
+      alignment: Alignment.topLeft,
+      child: Material(
+        elevation: 4,
+        // As wide as the field and only as tall as its rows
+        // (at most a third of the window), not a fixed box (#84).
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height / 3,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              for (final option in options)
+                ListTile(
+                  title: Text(option.name),
+                  onTap: () => onSelected(option),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _summaryField(BuildContext context) => TextFormField(
+    key: const Key('summary'),
+    controller: summary,
+    focusNode: _summaryFocus,
+    // Grows with the text, and starts taller where there is room.
+    minLines: widget.inDialog && MediaQuery.sizeOf(context).height >= 720
+        ? 5
+        : 3,
+    maxLines: 8,
+    decoration: InputDecoration(
+      labelText: l10n.summaryField,
+      alignLabelWithHint: true,
+    ),
+    validator: (s) =>
+        s == null || s.trim().isEmpty ? l10n.summaryRequired : null,
+  );
+
+  Widget _referencesField() => TextFormField(
+    controller: references,
+    decoration: InputDecoration(labelText: l10n.referencesField),
+  );
+
+  Widget _commitmentField() => TextFormField(
+    controller: commitment,
+    decoration: InputDecoration(labelText: l10n.commitmentField),
+  );
+
   Widget _methodField() => DropdownButtonFormField<CommunicationMethod>(
     initialValue: method,
     isExpanded: true,
@@ -586,6 +739,18 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
     decoration: InputDecoration(labelText: l10n.contactField),
   );
 
+  Widget _addressField(TextEditingController address) => TextFormField(
+    key: ValueKey(address == email ? 'email-address' : 'phone-number'),
+    controller: address,
+    keyboardType: address == email
+        ? TextInputType.emailAddress
+        : TextInputType.phone,
+    autocorrect: false,
+    decoration: InputDecoration(
+      labelText: address == email ? l10n.emailField : l10n.phoneField,
+    ),
+  );
+
   Widget _saveButton() => FilledButton(
     onPressed: saving ? null : save,
     child: Text(l10n.saveInteraction),
@@ -594,11 +759,19 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
   Widget _deleteButton(BuildContext context) => TextButton.icon(
     onPressed: saving ? null : _delete,
     icon: const Icon(Icons.delete_outline),
-    label: Text(l10n.deleteInteraction),
+    // Short beside Save in a sheet, so the two share a row.
+    label: Text(
+      widget.inDialog ? l10n.deleteInteraction : l10n.delete,
+      semanticsLabel: l10n.deleteInteraction,
+    ),
     style: TextButton.styleFrom(
       foregroundColor: Theme.of(context).colorScheme.error,
     ),
   );
+
+  /// Phones, either way up: less space around things, more for the fields.
+  bool _compact(BuildContext context) =>
+      !widget.inDialog || MediaQuery.sizeOf(context).height < _shortHeight;
 
   Widget _header(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpace.s),
@@ -626,13 +799,15 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
     // With the keyboard up, the keyboard bar has Save instead.
     final pinActions =
         !widget.keyboardUp &&
-        (widget.inDialog || MediaQuery.sizeOf(context).height >= 480);
+        (widget.inDialog || MediaQuery.sizeOf(context).height >= _shortHeight);
     final header = _header(context);
+    final compact = _compact(context);
+    final side = compact ? AppSpace.l : 24.0;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        24,
-        24,
-        24,
+        side,
+        compact ? AppSpace.m : 24,
+        side,
         // Keep clear of the keyboard and, on edge-to-edge Android, the system
         // navigation bar (#22). When the keyboard is up it already covers the
         // nav bar, so take whichever is larger rather than summing them.
@@ -656,110 +831,16 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
               key: const ValueKey('fields'),
               child: SingleChildScrollView(
                 // Room for the first field's label, which sits on its border.
-                padding: const EdgeInsets.only(top: AppSpace.s, bottom: 24),
+                padding: EdgeInsets.only(
+                  top: AppSpace.s,
+                  bottom: compact ? AppSpace.s : 24,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (widget.keyboardUp) header,
-                    RawAutocomplete<Party>(
-                      textEditingController: party,
-                      focusNode: _partyFocus,
-                      displayStringForOption: (value) => value.name,
-                      optionsBuilder: (value) => value.text.trim().isEmpty
-                          ? const Iterable<Party>.empty()
-                          : _parties.where(
-                              (p) => p.name.toLowerCase().contains(
-                                value.text.trim().toLowerCase(),
-                              ),
-                            ),
-                      fieldViewBuilder:
-                          (context, controller, focusNode, onSubmitted) =>
-                              TextFormField(
-                                key: const Key('party-name'),
-                                controller: controller,
-                                focusNode: focusNode,
-                                decoration: InputDecoration(
-                                  labelText: l10n.partyField,
-                                  helperMaxLines: 2,
-                                  helperText: widget.existing == null
-                                      ? null
-                                      : l10n.partyFieldHelp,
-                                ),
-                                validator: (s) => s == null || s.trim().isEmpty
-                                    ? l10n.partyRequired
-                                    : null,
-                              ),
-                      optionsViewBuilder: (context, onSelected, options) =>
-                          Align(
-                            alignment: Alignment.topLeft,
-                            child: Material(
-                              elevation: 4,
-                              // As wide as the field and only as tall as its rows
-                              // (at most a third of the window), not a fixed box (#84).
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight:
-                                      MediaQuery.sizeOf(context).height / 3,
-                                ),
-                                child: ListView(
-                                  shrinkWrap: true,
-                                  padding: EdgeInsets.zero,
-                                  children: [
-                                    for (final option in options)
-                                      ListTile(
-                                        title: Text(option.name),
-                                        onTap: () => onSelected(option),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                    ),
-                    const SizedBox(height: AppSpace.l),
-                    TextFormField(
-                      key: const Key('summary'),
-                      controller: summary,
-                      focusNode: _summaryFocus,
-                      maxLines: 3,
-                      decoration: InputDecoration(labelText: l10n.summaryField),
-                      validator: (s) => s == null || s.trim().isEmpty
-                          ? l10n.summaryRequired
-                          : null,
-                    ),
-                    const SizedBox(height: AppSpace.l),
-                    // Side by side in a dialog, so the form fits more windows
-                    // without scrolling; stacked for large text.
-                    if (widget.inDialog &&
-                        MediaQuery.textScalerOf(context).scale(1) <= 1.3)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _methodField()),
-                          const SizedBox(width: AppSpace.l),
-                          Expanded(child: _contactField()),
-                        ],
-                      )
-                    else ...[
-                      _methodField(),
-                      const SizedBox(height: AppSpace.l),
-                      _contactField(),
-                    ],
-                    const SizedBox(height: AppSpace.l),
-                    TextFormField(
-                      controller: references,
-                      decoration: InputDecoration(
-                        labelText: l10n.referencesField,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.l),
-                    TextFormField(
-                      controller: commitment,
-                      decoration: InputDecoration(
-                        labelText: l10n.commitmentField,
-                      ),
-                    ),
+                    _fields(context),
                     AttachmentsField(
                       key: _attachments,
                       service: widget.service,
@@ -887,7 +968,9 @@ class _InteractionEditorState extends State<InteractionEditor> with L10nState {
             ),
             if (pinActions)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpace.l),
+                padding: EdgeInsets.symmetric(
+                  vertical: compact ? AppSpace.s : AppSpace.l,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

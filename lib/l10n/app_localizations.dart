@@ -10,6 +10,7 @@ import 'app_localizations_en.dart';
 import 'app_localizations_es.dart';
 import 'app_localizations_fr.dart';
 import 'app_localizations_it.dart';
+import 'app_localizations_ko.dart';
 import 'app_localizations_pt.dart';
 
 // ignore_for_file: type=lint
@@ -103,6 +104,7 @@ abstract class AppLocalizations {
     Locale('es'),
     Locale('fr'),
     Locale('it'),
+    Locale('ko'),
     Locale('pt'),
   ];
 
@@ -525,6 +527,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Contact name (optional)'**
   String get contactField;
+
+  /// No description provided for @phoneField.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone number (optional)'**
+  String get phoneField;
+
+  /// No description provided for @emailField.
+  ///
+  /// In en, this message translates to:
+  /// **'Email address (optional)'**
+  String get emailField;
 
   /// No description provided for @referencesField.
   ///
@@ -1660,6 +1674,18 @@ abstract class AppLocalizations {
   /// **'Contact'**
   String get pdfContact;
 
+  /// No description provided for @pdfPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone number'**
+  String get pdfPhone;
+
+  /// No description provided for @pdfEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Email address'**
+  String get pdfEmail;
+
   /// No description provided for @pdfReferences.
   ///
   /// In en, this message translates to:
@@ -1713,6 +1739,7 @@ class _AppLocalizationsDelegate
     'es',
     'fr',
     'it',
+    'ko',
     'pt',
   ].contains(locale.languageCode);
 
@@ -1733,6 +1760,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
       return AppLocalizationsFr();
     case 'it':
       return AppLocalizationsIt();
+    case 'ko':
+      return AppLocalizationsKo();
     case 'pt':
       return AppLocalizationsPt();
   }

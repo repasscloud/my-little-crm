@@ -380,7 +380,7 @@ class MemoryInteractionRepository implements InteractionRepository {
         : value.copyWith(createdAt: existing.createdAt);
   }
 
-  /// Matches summary, party name, contact name and references like SQLite
+  /// Matches summary, party name, contact name and address, and references like SQLite
   /// (A1 #97), ranked by exact reference, then exact party/contact/summary,
   /// then newest and ID, and paged like SQLite (D1 #69).
   @override
@@ -392,6 +392,7 @@ class MemoryInteractionRepository implements InteractionRepository {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return [];
     final words = _words(q);
+    final addressQuery = foldContactAddress(q);
     final matches = <SearchEntry>[];
     for (final item in _items.values) {
       final party =
@@ -400,12 +401,17 @@ class MemoryInteractionRepository implements InteractionRepository {
       final partyName = party.name.toLowerCase();
       final summary = item.summary.toLowerCase();
       final contact = item.contactName?.toLowerCase();
+      final address = switch (item.contactAddress) {
+        final value? => foldContactAddress(value),
+        null => null,
+      };
       final references = item.referenceNumbers.map((r) => r.toLowerCase());
       final summaryWords = _words(summary);
       final found =
           summary.contains(q) ||
           partyName.contains(q) ||
           (contact?.contains(q) ?? false) ||
+          (address?.contains(addressQuery) ?? false) ||
           references.any((r) => r.contains(q)) ||
           (words.isNotEmpty &&
               words.every((w) => summaryWords.any((s) => s.startsWith(w))));
@@ -416,7 +422,10 @@ class MemoryInteractionRepository implements InteractionRepository {
           interaction: item,
           rank: references.contains(q)
               ? 0
-              : partyName == q || contact == q || summary == q
+              : partyName == q ||
+                    contact == q ||
+                    address == addressQuery ||
+                    summary == q
               ? 1
               : 2,
         ),

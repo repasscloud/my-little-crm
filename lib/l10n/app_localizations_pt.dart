@@ -238,6 +238,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get contactField => 'Nome do atendente (opcional)';
 
   @override
+  String get phoneField => 'Número de telefone (opcional)';
+
+  @override
+  String get emailField => 'Endereço de e-mail (opcional)';
+
+  @override
   String get referencesField =>
       'Números de referência (separados por vírgulas)';
 
@@ -959,6 +965,12 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get pdfContact => 'Atendente';
+
+  @override
+  String get pdfPhone => 'Número de telefone';
+
+  @override
+  String get pdfEmail => 'Endereço de e-mail';
 
   @override
   String get pdfReferences => 'Referências';

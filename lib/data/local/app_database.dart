@@ -12,7 +12,7 @@ import 'database_opener_io.dart'
 class AppDatabase {
   AppDatabase._(this._database, {this.filePath, this.useFfi = false});
 
-  static const schemaVersion = 6;
+  static const schemaVersion = 7;
 
   /// Replaced only by [replaceFile] (backup restore, #44).
   Database _database;
@@ -71,6 +71,7 @@ class AppDatabase {
         if (oldVersion < 4) await _addFollowUpTimeAndIndexes(db);
         if (oldVersion < 5) await _addFollowUpCompletedAt(db);
         if (oldVersion < 6) await _addAttachments(db);
+        if (oldVersion < 7) await _addContactAddress(db);
       },
     ),
   );
@@ -277,6 +278,7 @@ class AppDatabase {
             timestamp: now,
             createdAt: now,
             contactName: 'Check',
+            contactAddress: '021 555 123',
             referenceNumbers: const ['ZQX-CHECK'],
             followUp: FollowUp(dueAt: now),
           ),
@@ -370,11 +372,26 @@ class AppDatabase {
     await _addFollowUpTimeAndIndexes(database);
     await _addFollowUpCompletedAt(database);
     await _addAttachments(database);
+    await _addContactAddress(database);
   }
 
   /// Test-only failure injection inside a schema migration.
   @visibleForTesting
   static void Function(String point)? debugMigrationFailpoint;
+
+  /// Schema 7: the phone number or email address an interaction used, and its
+  /// [foldContactAddress] form for search. Older interactions have none.
+  static Future<void> _addContactAddress(Database database) async {
+    final columns = await database.rawQuery('PRAGMA table_info(interactions)');
+    for (final column in ['contact_address', 'contact_address_search']) {
+      if (!columns.any((c) => c['name'] == column)) {
+        await database.execute(
+          'ALTER TABLE interactions ADD COLUMN $column TEXT',
+        );
+      }
+      debugMigrationFailpoint?.call('v7-$column-added');
+    }
+  }
 
   /// Schema 6: files attached to interactions.
   ///
@@ -781,6 +798,8 @@ class AppDatabase {
         'method': item.method.name,
         'contact_name': item.contactName,
         'contact_name_search': item.contactName?.toLowerCase(),
+        'contact_address': item.contactAddress,
+        'contact_address_search': _foldedAddress(item.contactAddress),
         'commitment': item.commitment,
         'follow_up_due_at': item.followUp == null
             ? null
@@ -929,6 +948,8 @@ class AppDatabase {
       'method': item.method.name,
       'contact_name': item.contactName,
       'contact_name_search': item.contactName?.toLowerCase(),
+      'contact_address': item.contactAddress,
+      'contact_address_search': _foldedAddress(item.contactAddress),
       'commitment': item.commitment,
       'follow_up_due_at': item.followUp == null
           ? null
@@ -1220,6 +1241,7 @@ class AppDatabase {
     final folded = query.trim().toLowerCase();
     if (folded.isEmpty) return [];
     final like = '%${_escapeLike(folded)}%';
+    final address = foldContactAddress(query);
     final usesFts4 = await _usesFts4();
     final tokens = matchExpression(query, fts4: usesFts4);
     final rows = await _database.rawQuery(
@@ -1227,12 +1249,14 @@ class AppDatabase {
         SELECT i.*, p.name AS party_name, CASE
           WHEN EXISTS (SELECT 1 FROM interaction_references exact_ref
             WHERE exact_ref.interaction_id = i.id AND exact_ref.value_search = ?) THEN 0
-          WHEN p.name_search = ? OR i.contact_name_search = ? OR i.summary_search = ? THEN 1
+          WHEN p.name_search = ? OR i.contact_name_search = ?
+            OR i.contact_address_search = ? OR i.summary_search = ? THEN 1
           ELSE 2 END AS search_rank
         FROM interactions i JOIN parties p ON p.id = i.party_id
         WHERE i.id IN (SELECT id FROM interaction_search WHERE summary MATCH ?)
         OR i.summary_search LIKE ? ESCAPE '\\' OR p.name_search LIKE ? ESCAPE '\\'
         OR i.contact_name_search LIKE ? ESCAPE '\\'
+        OR i.contact_address_search LIKE ? ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM interaction_references r
           WHERE r.interaction_id = i.id AND r.value_search LIKE ? ESCAPE '\\'))
       ${after == null ? '' : 'WHERE search_rank > ? OR (search_rank = ? AND (timestamp < ? OR (timestamp = ? AND id > ?)))'}
@@ -1242,11 +1266,13 @@ class AppDatabase {
         folded,
         folded,
         folded,
+        address,
         folded,
         tokens.isEmpty ? '""' : tokens,
         like,
         like,
         like,
+        '%${_escapeLike(address)}%',
         like,
         if (after != null) ...[
           after.rank,
@@ -1363,6 +1389,7 @@ class AppDatabase {
       createdAt: DateTime.parse(row['created_at']! as String).toUtc(),
       method: CommunicationMethod.values.byName(row['method']! as String),
       contactName: row['contact_name'] as String?,
+      contactAddress: row['contact_address'] as String?,
       referenceNumbers: List.unmodifiable(references),
       commitment: row['commitment'] as String?,
       attachments: List.unmodifiable(attachments),
@@ -1379,6 +1406,9 @@ class AppDatabase {
             ),
     );
   }
+
+  static String? _foldedAddress(String? value) =>
+      value == null ? null : foldContactAddress(value);
 
   static String? _optionalUtc(DateTime? value) =>
       value == null ? null : _utc(value);

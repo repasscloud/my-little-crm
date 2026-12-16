@@ -26,7 +26,7 @@ A standard ZIP archive with exactly two entries:
   "format": "my-little-crm-backup",
   "formatVersion": 1,
   "encrypted": false,
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "appVersion": "1.1.2+18",
   "createdAt": "2026-12-01T09:30:00.000Z",
   "counts": {"parties": 2, "interactions": 3},

@@ -21,6 +21,23 @@ extension CommunicationMethodLabel on CommunicationMethod {
   };
 }
 
+/// Which methods have a phone number or an email address to note down.
+extension ContactAddressMethod on CommunicationMethod {
+  bool get usesPhoneNumber =>
+      this == CommunicationMethod.phone || this == CommunicationMethod.sms;
+  bool get usesEmailAddress => this == CommunicationMethod.email;
+}
+
+/// [text] as contact addresses are stored and looked up for search:
+/// lower-cased, and for a phone number only its digits and `+`, so
+/// "021555" finds "(021) 555-123".
+String foldContactAddress(String text) {
+  final folded = text.trim().toLowerCase();
+  return RegExp(r'^[\d\s+().\-/]*\d[\d\s+().\-/]*$').hasMatch(folded)
+      ? folded.replaceAll(RegExp(r'[^\d+]'), '')
+      : folded;
+}
+
 /// A follow-up status as text for people (#85); storage keeps [Enum.name].
 extension FollowUpStatusLabel on FollowUpStatus {
   String get label => switch (this) {
@@ -165,6 +182,7 @@ class Interaction {
     required this.createdAt,
     this.method = CommunicationMethod.phone,
     this.contactName,
+    this.contactAddress,
     this.referenceNumbers = const [],
     this.commitment,
     this.followUp,
@@ -177,6 +195,10 @@ class Interaction {
   final DateTime createdAt;
   final CommunicationMethod method;
   final String? contactName;
+
+  /// The phone number (phone, SMS) or email address (email) used, see
+  /// [ContactAddressMethod].
+  final String? contactAddress;
   final List<String> referenceNumbers;
   final String? commitment;
   final FollowUp? followUp;
@@ -200,6 +222,7 @@ class Interaction {
     createdAt: createdAt ?? this.createdAt,
     method: method,
     contactName: contactName,
+    contactAddress: contactAddress,
     referenceNumbers: referenceNumbers,
     commitment: commitment,
     followUp: followUp ?? this.followUp,
@@ -262,6 +285,7 @@ class CreateInteractionCommand {
     this.timestamp,
     this.method = CommunicationMethod.phone,
     this.contactName,
+    this.contactAddress,
     this.referenceNumbers = const [],
     this.commitment,
     this.newAttachments = const [],
@@ -273,6 +297,7 @@ class CreateInteractionCommand {
   final DateTime? timestamp;
   final CommunicationMethod method;
   final String? contactName;
+  final String? contactAddress;
   final List<String> referenceNumbers;
   final String? commitment;
   final List<NewAttachment> newAttachments;

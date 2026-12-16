@@ -77,6 +77,7 @@ as the importer does.
   "createdAt": "2026-11-10T03:46:00.000Z",
   "method": "sms",
   "contactName": "Priya",
+  "contactAddress": "021 555 123",
   "summary": "Agreed a call back at a set time",
   "referenceNumbers": ["BS-1"],
   "commitment": "Call back with the quote",
@@ -95,6 +96,8 @@ as the importer does.
   shows them as Phone, Email, SMS, Letter, Chat, Other, Open and Completed
   (#85).
 - `contactName`, `commitment` and `followUp` may be `null`.
+- `contactAddress` is the phone number (`phone`, `sms`) or email address
+  (`email`). It is left out when there is none, and older exports lack it.
 
 ## PDF reports
 

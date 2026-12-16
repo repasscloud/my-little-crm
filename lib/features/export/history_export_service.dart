@@ -29,6 +29,7 @@ typedef PdfRenderer = Future<Uint8List> Function(PdfRenderJob job);
 typedef PdfRenderJob = ({
   ByteData font,
   ByteData boldFont,
+  ByteData? fallbackFont,
   List<PdfPartySection> sections,
   String generatedAt,
   bool contents,
@@ -152,6 +153,15 @@ class HistoryExportService {
     (0xfeff, 0xfeff),
     (0xfffc, 0xfffd),
   ];
+  // What assets/fonts/NotoSansKR-*.ttf adds: Korean, and the punctuation and
+  // full-width forms used with it.
+  static const _koreanCodePointRanges = <(int, int)>[
+    (0x3000, 0x303f),
+    (0x3131, 0x318e),
+    (0xac00, 0xd7a3),
+    (0xff01, 0xff5e),
+    (0xffe6, 0xffe6),
+  ];
   final CrmService service;
 
   /// One party's history as JSON (#86). Each interaction is written exactly
@@ -187,12 +197,14 @@ class HistoryExportService {
     final section = partySection(party, await _history(partyId));
     _ensurePdfTextIsSupported([section]);
     final now = clock.now();
-    final (regular, bold) = await _loadFonts();
+    final generatedAt = pdfDateTime(now);
+    final (regular, bold, fallback) = await _loadFonts([section], generatedAt);
     final bytes = await renderer((
       font: regular,
       boldFont: bold,
+      fallbackFont: fallback,
       sections: [section],
-      generatedAt: pdfDateTime(now),
+      generatedAt: generatedAt,
       contents: false,
       l10n: l10n,
     ));
@@ -209,12 +221,14 @@ class HistoryExportService {
     final snapshot = await service.snapshot();
     final sections = ledgerSections(snapshot.parties, snapshot.interactions);
     _ensurePdfTextIsSupported(sections, nameParties: true);
-    final (regular, bold) = await _loadFonts();
+    final generatedAt = pdfDateTime(snapshot.generatedAt);
+    final (regular, bold, fallback) = await _loadFonts(sections, generatedAt);
     final bytes = await renderer((
       font: regular,
       boldFont: bold,
+      fallbackFont: fallback,
       sections: sections,
-      generatedAt: pdfDateTime(snapshot.generatedAt),
+      generatedAt: generatedAt,
       contents: true,
       l10n: l10n,
     ));
@@ -233,6 +247,7 @@ class HistoryExportService {
   static Future<Uint8List> _renderJob(PdfRenderJob job) => renderPdf(
     font: job.font,
     boldFont: job.boldFont,
+    fallbackFont: job.fallbackFont,
     sections: job.sections,
     generatedAt: job.generatedAt,
     contents: job.contents,
@@ -271,10 +286,32 @@ class HistoryExportService {
   /// The regular face for text and the bold face for metadata labels (#59).
   /// Both are Noto Sans 2.008 with the same character map, so the glyph check
   /// below holds for either.
-  Future<(ByteData, ByteData)> _loadFonts() async => (
-    await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
-    await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
-  );
+  ///
+  /// A report with any Korean in it uses Noto Sans KR instead, with Noto Sans
+  /// behind it for the letters that lacks (ř, Greek, Cyrillic). Not the other
+  /// way round: pdf places fallback letters one by one, which would break
+  /// Korean words across lines anywhere.
+  Future<(ByteData, ByteData, ByteData?)> _loadFonts(
+    List<PdfPartySection> sections,
+    String generatedAt,
+  ) async {
+    final korean =
+        l10n.localeName == 'ko' ||
+        _hasKorean(generatedAt) ||
+        sections.any((s) => s.text.any(_hasKorean));
+    final regular = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
+    return korean
+        ? (
+            await rootBundle.load('assets/fonts/NotoSansKR-Regular.ttf'),
+            await rootBundle.load('assets/fonts/NotoSansKR-Bold.ttf'),
+            regular,
+          )
+        : (
+            regular,
+            await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
+            null,
+          );
+  }
 
   /// The text of one party's history, exactly as the PDF prints it.
   @visibleForTesting
@@ -289,6 +326,12 @@ class HistoryExportService {
         contact: i.contactName == null
             ? null
             : PdfField(l10n.pdfContact, i.contactName!),
+        address: i.contactAddress == null
+            ? null
+            : PdfField(
+                i.method.usesEmailAddress ? l10n.pdfEmail : l10n.pdfPhone,
+                i.contactAddress!,
+              ),
         references: i.referenceNumbers.isEmpty
             ? null
             : PdfField(l10n.pdfReferences, i.referenceNumbers.join(', ')),
@@ -326,6 +369,7 @@ class HistoryExportService {
   static Future<Uint8List> renderPdf({
     required ByteData font,
     required ByteData boldFont,
+    ByteData? fallbackFont,
     required List<PdfPartySection> sections,
     required String generatedAt,
     required bool contents,
@@ -336,6 +380,7 @@ class HistoryExportService {
       theme: pw.ThemeData.withFont(
         base: pw.Font.ttf(font),
         bold: pw.Font.ttf(boldFont),
+        fontFallback: [if (fallbackFont != null) pw.Font.ttf(fallbackFont)],
       ),
     );
     if (contents) {
@@ -424,6 +469,7 @@ class HistoryExportService {
       pw.Text(e.summary, overflow: pw.TextOverflow.span),
       for (final field in [
         e.contact,
+        e.address,
         e.references,
         e.commitment,
         e.attachments,
@@ -503,7 +549,8 @@ class HistoryExportService {
   /// A file name with what the PDF cannot draw (an emoji, say) as "?": the
   /// name of a file is no reason to refuse the whole report.
   static String _drawableName(String name) => String.fromCharCodes([
-    for (final c in name.runes) _isPdfCodePointSupported(c) ? c : 0x3f,
+    for (final c in composeHangul(name).runes)
+      _isPdfCodePointSupported(c) ? c : 0x3f,
   ]);
 
   static bool _isPdfTextSupported(String value) =>
@@ -512,9 +559,37 @@ class HistoryExportService {
   static bool _isPdfCodePointSupported(int codePoint) =>
       codePoint == 0x09 ||
       codePoint == 0x0a ||
-      _pdfSupportedCodePointRanges.any(
-        (range) => codePoint >= range.$1 && codePoint <= range.$2,
-      );
+      _inRanges(_pdfSupportedCodePointRanges, codePoint) ||
+      _inRanges(_koreanCodePointRanges, codePoint);
+
+  static bool _hasKorean(String value) =>
+      value.runes.any((c) => _inRanges(_koreanCodePointRanges, c));
+
+  static bool _inRanges(List<(int, int)> ranges, int codePoint) =>
+      ranges.any((range) => codePoint >= range.$1 && codePoint <= range.$2);
+
+  /// Joins Korean written as separate letters (ㅎ + ㅏ + ㄴ) into syllables
+  /// (한), by Unicode's rule. macOS can hand over file names that way, and the
+  /// PDF font has only whole syllables.
+  @visibleForTesting
+  static String composeHangul(String value) {
+    final out = <int>[];
+    for (final c in value.runes) {
+      final last = out.isEmpty ? 0 : out.last;
+      if (c >= 0x1161 && c <= 0x1175 && last >= 0x1100 && last <= 0x1112) {
+        out.last = 0xac00 + ((last - 0x1100) * 21 + c - 0x1161) * 28;
+      } else if (c >= 0x11a8 &&
+          c <= 0x11c2 &&
+          last >= 0xac00 &&
+          last <= 0xd7a3 &&
+          (last - 0xac00) % 28 == 0) {
+        out.last = last + c - 0x11a7;
+      } else {
+        out.add(c);
+      }
+    }
+    return String.fromCharCodes(out);
+  }
 
   Future<bool> save(ExportDocument document) async =>
       await FilePicker.saveFile(
@@ -561,6 +636,7 @@ class PdfEntry {
     required this.record,
     required this.created,
     this.contact,
+    this.address,
     this.references,
     this.commitment,
     this.followUp,
@@ -568,11 +644,17 @@ class PdfEntry {
   });
   final String heading, summary;
   final PdfField record, created;
-  final PdfField? contact, references, commitment, followUp, attachments;
+  final PdfField? contact,
+      address,
+      references,
+      commitment,
+      followUp,
+      attachments;
 
   /// Every metadata field present, in printed order.
   List<PdfField> get fields => [
     ?contact,
+    ?address,
     ?references,
     ?commitment,
     ?attachments,
