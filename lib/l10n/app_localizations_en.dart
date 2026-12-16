@@ -220,6 +220,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save this setting. It applies until the app closes.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get contactSupport => 'Contact support';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'Couldn\'t open an email app. Write to $email.';
+  }
+
+  @override
   String get newInteraction => 'New interaction';
 
   @override

@@ -96,6 +96,23 @@
   "settingsReminderDetailsNote": "Party name and summary",
   "settingsReminderHelp": "Reminders can appear on the lock screen. When this is off, they say only \"Follow-up due\". Reminders already shown keep the text they had.",
   "settingsSaveFailed": "Couldn't save this setting. It applies until the app closes.",
+  "settingsVersion": "Version {version}",
+  "@settingsVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "contactSupport": "Contact support",
+  "contactSupportFailed": "Couldn't open an email app. Write to {email}.",
+  "@contactSupportFailed": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "newInteraction": "New interaction",
   "editInteraction": "Edit interaction",
   "partyField": "Company or person",

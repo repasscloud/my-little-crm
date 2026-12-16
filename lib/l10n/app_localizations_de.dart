@@ -224,6 +224,19 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Einstellung konnte nicht gespeichert werden. Sie gilt, bis die App geschlossen wird.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get contactSupport => 'Support kontaktieren';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'Es konnte keine E-Mail-App geöffnet werden. Schreib an $email.';
+  }
+
+  @override
   String get newInteraction => 'Neuer Kontakt';
 
   @override

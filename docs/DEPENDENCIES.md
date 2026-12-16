@@ -25,11 +25,13 @@ follows the `sqlite3` version in `pubspec.lock`).
 | `sqflite_common` | The shared sqflite API the app and the factories use |
 | `sqflite_common_ffi_web` | SQLite in the browser for the Wasm web demo (`docs/WEB-DEMO.md`) |
 | `open_filex` | Opens a temporary copy of an attached file in another app (`lib/data/local/attachment_opener_io.dart`). Its Android storage permissions are removed in the manifest: files in the app's own cache need none |
+| `url_launcher` | Opens the device's email app from **Contact support** (`lib/core/support.dart`). `test/platform/offline_test.dart` allows it in that file only, for `mailto:` only |
 | `flutter_localizations` | Flutter's own translated widgets and date pickers (docs/LOCALIZATION.md) |
 | `archive` | The ZIP container of `.crmbackup` files (docs/BACKUP-RESTORE.md); already locked through `pdf` and `image` |
 | `crypto` | SHA-256 of the backup's database snapshot; already locked through `uuid`, `pdf` and `sqlite3` |
 
-Development only: `msix` (added for 1.2.0) can package the Windows app as an
+Development only: `url_launcher_platform_interface` replaces `url_launcher`
+in tests. `msix` (added for 1.2.0) can package the Windows app as an
 MSIX. Nothing uses it yet: there is no `msix_config`, and the Windows
 release is still a ZIP.
 

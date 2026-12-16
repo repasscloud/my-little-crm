@@ -51,6 +51,7 @@ dependencies:
   archive: ^4.7.1
   crypto: ^3.0.6
   open_filex: ^5.0.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   fake_async: ^1.3.3
@@ -66,6 +67,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   msix: ^3.18.0
+  url_launcher_platform_interface: ^2.3.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -76,6 +78,8 @@ flutter:
   assets:
     # The app icon without its margins, for the desktop header.
     - assets/logo.png
+    # The RePass Cloud intro, shown on first open.
+    - assets/brand/
     - assets/fonts/NotoSans-Regular.ttf
     - assets/fonts/NotoSans-Bold.ttf
     # Korean PDFs only; trimmed, see docs/LOCALIZATION.md.

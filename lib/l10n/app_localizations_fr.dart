@@ -222,6 +222,19 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible d’enregistrer ce réglage. Il s’applique jusqu’à la fermeture de l’app.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get contactSupport => 'Contacter l’assistance';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'Impossible d’ouvrir une app de messagerie. Écrivez à $email.';
+  }
+
+  @override
   String get newInteraction => 'Nouvel échange';
 
   @override

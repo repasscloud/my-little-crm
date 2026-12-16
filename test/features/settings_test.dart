@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
+import 'package:my_little_crm/core/app_version.dart';
 import 'package:my_little_crm/core/clock.dart';
 import 'package:my_little_crm/domain/crm_service.dart';
 import 'package:my_little_crm/domain/models.dart';
@@ -13,6 +14,9 @@ import 'package:my_little_crm/features/reminders/reminder_reconciler.dart';
 import 'package:my_little_crm/features/reminders/reminder_scheduler.dart';
 import 'package:my_little_crm/features/reminders/reminders.dart';
 import 'package:my_little_crm/features/settings/settings.dart';
+
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../support/fake_reminder_scheduler.dart';
 
@@ -374,6 +378,46 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('shows the version, and Contact support opens an email', (
+      tester,
+    ) async {
+      final launcher = _FakeLauncher();
+      UrlLauncherPlatform.instance = launcher;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SettingsDialog(
+              settings: SettingsController(MemorySettingsStore()),
+            ),
+          ),
+        ),
+      );
+      final [version, build] = appVersion.split('+');
+      expect(find.text('Version $version ($build)'), findsOneWidget);
+
+      final contact = find.text('Contact support');
+      await tester.ensureVisible(contact);
+      await tester.tap(contact);
+      await tester.pumpAndSettle();
+      expect(launcher.opened, [
+        'mailto:hello@repasscloud.com?subject=My%20Little%20CRM%20Support',
+      ]);
+      expect(find.textContaining("Couldn't open"), findsNothing);
+
+      // No email app: the address is still there to copy.
+      for (final failure in [false, null]) {
+        launcher.result = failure;
+        await tester.tap(contact);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            "Couldn't open an email app. Write to hello@repasscloud.com.",
+          ),
+          findsOneWidget,
+        );
+      }
+    });
+
     testWidgets('no Settings entry without a settings scope', (tester) async {
       await tester.pumpWidget(
         MyLittleCrmApp(
@@ -386,6 +430,21 @@ void main() {
       expect(find.text('Settings'), findsNothing);
     });
   });
+}
+
+/// Records what is opened. A null [result] fails like a missing plugin.
+class _FakeLauncher extends UrlLauncherPlatform {
+  final opened = <String>[];
+  bool? result = true;
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return result ?? (throw StateError('no handler'));
+  }
 }
 
 /// Holds each save until [release] is called, counting overlapping saves.

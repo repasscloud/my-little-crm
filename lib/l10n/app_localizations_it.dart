@@ -223,6 +223,19 @@ class AppLocalizationsIt extends AppLocalizations {
       'Impossibile salvare questa impostazione. Resta valida finché non chiudi l’app.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Versione $version';
+  }
+
+  @override
+  String get contactSupport => 'Contatta l’assistenza';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'Impossibile aprire un’app di posta. Scrivi a $email.';
+  }
+
+  @override
   String get newInteraction => 'Nuova interazione';
 
   @override

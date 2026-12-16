@@ -216,6 +216,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsSaveFailed => '설정을 저장하지 못했습니다. 앱을 닫을 때까지만 적용됩니다.';
 
   @override
+  String settingsVersion(String version) {
+    return '버전 $version';
+  }
+
+  @override
+  String get contactSupport => '지원팀에 문의';
+
+  @override
+  String contactSupportFailed(String email) {
+    return '이메일 앱을 열 수 없습니다. $email(으)로 보내 주세요.';
+  }
+
+  @override
   String get newInteraction => '새 기록';
 
   @override

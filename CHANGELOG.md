@@ -32,6 +32,11 @@ data-safety fixes.
   **More options > Settings > Language**. Screens, dates, reminders and PDF
   reports are translated. The translations have not been reviewed by native
   speakers yet. See `docs/LOCALIZATION.md`.
+- **RePass Cloud intro**: a two-second animation the first time the app is
+  opened. A tap skips it, and it is not shown again. The demo never shows it.
+- **Version and Contact support** in **More options > Settings**. Contact
+  support opens a new message in the device's own email app; the app sends
+  nothing itself.
 - **Korean in PDF reports**: records with Korean text can now be exported as
   PDF, whatever language the app is in. They used to be refused.
 - **Follow-up reminders** (#108): each open follow-up gets a local

@@ -498,6 +498,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save this setting. It applies until the app closes.'**
   String get settingsSaveFailed;
 
+  /// No description provided for @settingsVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String settingsVersion(String version);
+
+  /// No description provided for @contactSupport.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact support'**
+  String get contactSupport;
+
+  /// No description provided for @contactSupportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open an email app. Write to {email}.'**
+  String contactSupportFailed(String email);
+
   /// No description provided for @newInteraction.
   ///
   /// In en, this message translates to:

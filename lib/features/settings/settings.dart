@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/app_version.dart';
 import '../../core/l10n.dart';
+import '../../core/support.dart';
 
 import '../../domain/settings.dart';
 
@@ -180,6 +182,8 @@ class SettingsDialog extends StatelessWidget {
             context.l10n.settingsReminderHelp,
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          const Divider(height: 32),
+          const _About(),
           if (settings.saveFailed) ...[
             const SizedBox(height: 8),
             Text(
@@ -198,4 +202,54 @@ class SettingsDialog extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Contact support, and the version to quote when doing so.
+class _About extends StatefulWidget {
+  const _About();
+
+  @override
+  State<_About> createState() => _AboutState();
+}
+
+class _AboutState extends State<_About> {
+  var _failed = false;
+
+  Future<void> _contact() async {
+    final opened = await openSupportEmail();
+    if (mounted) setState(() => _failed = !opened);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final [version, build] = appVersion.split('+');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.mail_outline),
+          title: Text(context.l10n.contactSupport),
+          subtitle: const Text(supportEmail),
+          onTap: _contact,
+        ),
+        if (_failed)
+          Semantics(
+            liveRegion: true,
+            child: SelectableText(
+              context.l10n.contactSupportFailed(supportEmail),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Text(
+          context.l10n.settingsVersion('$version ($build)'),
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
 }

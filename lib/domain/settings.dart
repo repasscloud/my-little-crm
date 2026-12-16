@@ -11,6 +11,7 @@ class AppSettings {
     this.showReminderDetails = true,
     this.language,
     this.appearance = AppAppearance.system,
+    this.introSeen = false,
   });
 
   static const defaults = AppSettings();
@@ -24,6 +25,9 @@ class AppSettings {
   final String? language;
 
   final AppAppearance appearance;
+
+  /// Whether the intro shown on first open has been seen.
+  final bool introSeen;
 
   /// Reads the known keys; anything missing or of the wrong type keeps its
   /// default.
@@ -40,27 +44,32 @@ class AppSettings {
       (a) => a.name == json['appearance'],
       orElse: () => defaults.appearance,
     ),
+    introSeen: json['introSeen'] == true,
   );
 
   Map<String, Object?> toJson() => {
     'showReminderDetails': showReminderDetails,
     'language': language,
     'appearance': appearance.name,
+    'introSeen': introSeen,
   };
 
   AppSettings copyWith({
     bool? showReminderDetails,
     AppAppearance? appearance,
+    bool? introSeen,
   }) => AppSettings(
     showReminderDetails: showReminderDetails ?? this.showReminderDetails,
     language: language,
     appearance: appearance ?? this.appearance,
+    introSeen: introSeen ?? this.introSeen,
   );
 
   AppSettings withLanguage(String? language) => AppSettings(
     showReminderDetails: showReminderDetails,
     language: language,
     appearance: appearance,
+    introSeen: introSeen,
   );
 
   @override
@@ -68,10 +77,12 @@ class AppSettings {
       other is AppSettings &&
       other.showReminderDetails == showReminderDetails &&
       other.language == language &&
-      other.appearance == appearance;
+      other.appearance == appearance &&
+      other.introSeen == introSeen;
 
   @override
-  int get hashCode => Object.hash(showReminderDetails, language, appearance);
+  int get hashCode =>
+      Object.hash(showReminderDetails, language, appearance, introSeen);
 }
 
 /// Where [AppSettings] are kept.

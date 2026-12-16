@@ -178,6 +178,8 @@ for corrections, migration behavior, and remaining platform-acceptance limits.
 - [Export formats](docs/EXPORT-FORMATS.md): the JSON exports
 - [Keyboard shortcuts](docs/KEYBOARD-SHORTCUTS.md)
 - [iPhone Duo](docs/IPHONE-DUO.md): what the app supports and what was tested
+- [Running on simulators and phones](docs/RUNNING-ON-DEVICES.md): ready-to-paste
+  commands
 - [Browser demo](docs/WEB-DEMO.md)
 - [Dependencies](docs/DEPENDENCIES.md)
 - Releasing: [Android](docs/ANDROID-RELEASE.md), [Apple](docs/APPLE-RELEASE.md),

@@ -222,6 +222,19 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível salvar esta configuração. Ela vale até o app ser fechado.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Versão $version';
+  }
+
+  @override
+  String get contactSupport => 'Falar com o suporte';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'Não foi possível abrir um app de e-mail. Escreva para $email.';
+  }
+
+  @override
   String get newInteraction => 'Nova interação';
 
   @override

@@ -224,6 +224,19 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se pudo guardar este ajuste. Se aplica hasta que se cierre la aplicación.';
 
   @override
+  String settingsVersion(String version) {
+    return 'Versión $version';
+  }
+
+  @override
+  String get contactSupport => 'Contactar con soporte';
+
+  @override
+  String contactSupportFailed(String email) {
+    return 'No se pudo abrir una aplicación de correo. Escribe a $email.';
+  }
+
+  @override
   String get newInteraction => 'Nueva interacción';
 
   @override

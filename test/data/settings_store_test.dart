@@ -28,6 +28,7 @@ void main() {
       'showReminderDetails': false,
       'language': null,
       'appearance': 'system',
+      'introSeen': false,
     });
     expect(await JsonFileSettingsStore(file).load(), hidden);
   });
@@ -134,6 +135,11 @@ void main() {
       await file.writeAsString('{"appearance": "sepia"}');
       expect(await JsonFileSettingsStore(file).load(), AppSettings.defaults);
       // Changing one setting leaves the others.
+      const seen = AppSettings(introSeen: true);
+      await store.save(
+        seen.withLanguage('fr').copyWith(appearance: AppAppearance.dark),
+      );
+      expect((await JsonFileSettingsStore(file).load()).introSeen, isTrue);
       const dark = AppSettings(appearance: AppAppearance.dark);
       expect(dark.withLanguage('fr').appearance, AppAppearance.dark);
       expect(
@@ -152,6 +158,7 @@ void main() {
       'showReminderDetails': false,
       'language': null,
       'appearance': 'system',
+      'introSeen': false,
       'future': 3,
     });
   });
