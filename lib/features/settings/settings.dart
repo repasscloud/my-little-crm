@@ -143,6 +143,30 @@ class SettingsDialog extends StatelessWidget {
             onChanged: (code) => settings.update(value.withLanguage(code)),
           ),
           const SizedBox(height: 16),
+          DropdownButtonFormField<AppAppearance>(
+            key: const Key('settings-appearance'),
+            initialValue: value.appearance,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: context.l10n.settingsAppearance,
+              prefixIcon: const Icon(Icons.brightness_6_outlined),
+            ),
+            items: [
+              for (final appearance in AppAppearance.values)
+                DropdownMenuItem(
+                  value: appearance,
+                  child: Text(switch (appearance) {
+                    AppAppearance.system =>
+                      context.l10n.settingsAppearanceSystem,
+                    AppAppearance.light => context.l10n.settingsAppearanceLight,
+                    AppAppearance.dark => context.l10n.settingsAppearanceDark,
+                  }),
+                ),
+            ],
+            onChanged: (appearance) =>
+                settings.update(value.copyWith(appearance: appearance)),
+          ),
+          const SizedBox(height: 16),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(context.l10n.settingsReminderDetails),

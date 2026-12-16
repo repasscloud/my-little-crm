@@ -337,6 +337,43 @@ void main() {
       expect(find.textContaining("Couldn't save"), findsOneWidget);
     });
 
+    testWidgets('Appearance switches at once, is saved, and System follows '
+        'the device', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final store = MemorySettingsStore();
+      await tester.pumpWidget(
+        SettingsScope(
+          settings: SettingsController(store),
+          child: MyLittleCrmApp(service: CrmService.inMemory()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      Brightness shown() =>
+          Theme.of(tester.element(find.byType(SettingsDialog))).brightness;
+      expect(shown(), Brightness.dark);
+      for (final (label, appearance, brightness) in [
+        ('Light', AppAppearance.light, Brightness.light),
+        ('Dark', AppAppearance.dark, Brightness.dark),
+        ('System', AppAppearance.system, Brightness.dark),
+      ]) {
+        await tester.tap(find.byKey(const Key('settings-appearance')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        expect(shown(), brightness, reason: label);
+        expect(store.value.appearance, appearance);
+      }
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await tester.pumpAndSettle();
+      expect(shown(), Brightness.light);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('no Settings entry without a settings scope', (tester) async {
       await tester.pumpWidget(
         MyLittleCrmApp(

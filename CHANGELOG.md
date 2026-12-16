@@ -74,9 +74,10 @@ data-safety fixes.
   shortcuts and uses only Esc. See `docs/KEYBOARD-SHORTCUTS.md`.
 - **Unsaved changes are protected** (#120): closing an edited interaction
   with Esc, Back, a tap outside or a swipe asks before discarding it.
-- **Light and dark themes** (#117) that follow the system, with clearer
-  timelines: party, summary, then date and method, and follow-up states
-  written in words ("Follow-up overdue (was due …)").
+- **Light and dark themes** (#117) that follow the system, or the one chosen
+  under **More options > Settings > Appearance**, with clearer timelines:
+  party, summary, then date and method, and follow-up states written in words
+  ("Follow-up overdue (was due …)").
 - **Helpful empty, loading and error states** on every screen (#117), such as
   "You're all caught up" on Follow-ups. Errors offer **Try again**.
 - **iPhone Duo** (#112, #113): closed, or open on its side, the navigation, Add

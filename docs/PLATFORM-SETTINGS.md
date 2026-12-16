@@ -180,7 +180,7 @@ new release builds (reviewed in #54).
 | Windows | `%APPDATA%\RePass Cloud Pty Ltd\My Little CRM\` (Roaming) | `CompanyName` + `ProductName` in `Runner.rc` |
 | Linux | `$XDG_DATA_HOME/com.repasscloud.mylittlecrm/` (default `~/.local/share/…`) | `APPLICATION_ID` |
 
-Local preferences (#109) live beside it in `settings.json`, a small JSON
+Local preferences (language, appearance, reminder details; #109) live beside it in `settings.json`, a small JSON
 object written by `JsonFileSettingsStore`
 (`lib/data/local/settings_store_io.dart`). Each save writes `settings.json.tmp`
 and renames it over the old file, so an interrupted save keeps the previous

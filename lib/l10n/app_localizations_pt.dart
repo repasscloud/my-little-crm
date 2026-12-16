@@ -196,6 +196,18 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsLanguageSystem => 'Igual ao dispositivo';
 
   @override
+  String get settingsAppearance => 'Aparência';
+
+  @override
+  String get settingsAppearanceSystem => 'Sistema';
+
+  @override
+  String get settingsAppearanceLight => 'Claro';
+
+  @override
+  String get settingsAppearanceDark => 'Escuro';
+
+  @override
   String get settingsReminderDetails => 'Mostrar detalhes nos lembretes';
 
   @override

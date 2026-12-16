@@ -1,10 +1,17 @@
 import 'package:flutter/foundation.dart';
 
+/// Light or dark, or whichever the device uses.
+enum AppAppearance { system, light, dark }
+
 /// The app's local preferences (#109). Kept on the device only, outside the
 /// ledger, so they are not exported or imported.
 @immutable
 class AppSettings {
-  const AppSettings({this.showReminderDetails = true, this.language});
+  const AppSettings({
+    this.showReminderDetails = true,
+    this.language,
+    this.appearance = AppAppearance.system,
+  });
 
   static const defaults = AppSettings();
 
@@ -15,6 +22,8 @@ class AppSettings {
 
   /// The app's language as an ISO 639 code, or null to follow the device.
   final String? language;
+
+  final AppAppearance appearance;
 
   /// Reads the known keys; anything missing or of the wrong type keeps its
   /// default.
@@ -27,29 +36,42 @@ class AppSettings {
       final String value => value,
       _ => null,
     },
+    appearance: AppAppearance.values.firstWhere(
+      (a) => a.name == json['appearance'],
+      orElse: () => defaults.appearance,
+    ),
   );
 
   Map<String, Object?> toJson() => {
     'showReminderDetails': showReminderDetails,
     'language': language,
+    'appearance': appearance.name,
   };
 
-  AppSettings copyWith({bool? showReminderDetails}) => AppSettings(
+  AppSettings copyWith({
+    bool? showReminderDetails,
+    AppAppearance? appearance,
+  }) => AppSettings(
     showReminderDetails: showReminderDetails ?? this.showReminderDetails,
     language: language,
+    appearance: appearance ?? this.appearance,
   );
 
-  AppSettings withLanguage(String? language) =>
-      AppSettings(showReminderDetails: showReminderDetails, language: language);
+  AppSettings withLanguage(String? language) => AppSettings(
+    showReminderDetails: showReminderDetails,
+    language: language,
+    appearance: appearance,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is AppSettings &&
       other.showReminderDetails == showReminderDetails &&
-      other.language == language;
+      other.language == language &&
+      other.appearance == appearance;
 
   @override
-  int get hashCode => Object.hash(showReminderDetails, language);
+  int get hashCode => Object.hash(showReminderDetails, language, appearance);
 }
 
 /// Where [AppSettings] are kept.

@@ -191,6 +191,18 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsLanguageSystem => '기기 설정과 동일';
 
   @override
+  String get settingsAppearance => '화면 모드';
+
+  @override
+  String get settingsAppearanceSystem => '시스템';
+
+  @override
+  String get settingsAppearanceLight => '라이트';
+
+  @override
+  String get settingsAppearanceDark => '다크';
+
+  @override
   String get settingsReminderDetails => '알림에 세부 정보 표시';
 
   @override

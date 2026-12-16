@@ -7,6 +7,7 @@ import 'core/l10n.dart';
 import 'core/theme/app_theme.dart';
 import 'demo/demo_banner.dart';
 import 'domain/crm_service.dart';
+import 'domain/settings.dart';
 import 'features/settings/settings.dart';
 import 'features/shell/app_shell.dart';
 
@@ -45,10 +46,10 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
   Widget build(BuildContext context) {
     final settings = SettingsScope.maybeOf(context);
     return settings == null
-        ? _app(null)
+        ? _app(AppSettings.defaults)
         : ValueListenableBuilder(
             valueListenable: settings,
-            builder: (context, value, _) => _app(value.language),
+            builder: (context, value, _) => _app(value),
           );
   }
 
@@ -60,16 +61,22 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
     return device.languageCode == language ? null : language;
   }
 
-  /// The app in [language], or in the device's when it is null.
-  Widget _app(String? language) => MaterialApp(
+  /// The app in the chosen language and appearance, or the device's.
+  Widget _app(AppSettings settings) => MaterialApp(
     navigatorKey: widget.navigatorKey,
-    locale: appLanguages.containsKey(language) ? Locale(language!) : null,
+    locale: appLanguages.containsKey(settings.language)
+        ? Locale(settings.language!)
+        : null,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     title: 'My Little CRM',
     theme: AppTheme.light,
     darkTheme: AppTheme.dark,
-    themeMode: ThemeMode.system,
+    themeMode: switch (settings.appearance) {
+      AppAppearance.system => ThemeMode.system,
+      AppAppearance.light => ThemeMode.light,
+      AppAppearance.dark => ThemeMode.dark,
+    },
     // DuoScope reads the window's insets (and, on the iPhone Duo, where iOS
     // puts the status bar) once above everything else (#65). The app sets
     // no orientation lock of its own, and DuoScope must not add one.
@@ -77,7 +84,7 @@ class _MyLittleCrmAppState extends State<MyLittleCrmApp> {
       lockPhonesUpright: false,
       child: DateFormatScope(
         clock: service.clock,
-        locale: _dateLocale(language),
+        locale: _dateLocale(settings.language),
         child: widget.demo ? DemoBanner(child: child!) : child!,
       ),
     ),

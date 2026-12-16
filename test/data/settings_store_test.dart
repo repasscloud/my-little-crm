@@ -27,6 +27,7 @@ void main() {
     expect(jsonDecode(await file.readAsString()), {
       'showReminderDetails': false,
       'language': null,
+      'appearance': 'system',
     });
     expect(await JsonFileSettingsStore(file).load(), hidden);
   });
@@ -121,6 +122,27 @@ void main() {
     expect((await JsonFileSettingsStore(file).load()).language, isNull);
   });
 
+  test(
+    'a chosen appearance is kept; an unknown one follows the device',
+    () async {
+      final store = JsonFileSettingsStore(file);
+      for (final appearance in AppAppearance.values) {
+        final chosen = AppSettings(language: 'de', appearance: appearance);
+        await store.save(chosen);
+        expect(await JsonFileSettingsStore(file).load(), chosen);
+      }
+      await file.writeAsString('{"appearance": "sepia"}');
+      expect(await JsonFileSettingsStore(file).load(), AppSettings.defaults);
+      // Changing one setting leaves the others.
+      const dark = AppSettings(appearance: AppAppearance.dark);
+      expect(dark.withLanguage('fr').appearance, AppAppearance.dark);
+      expect(
+        dark.copyWith(showReminderDetails: false).appearance,
+        AppAppearance.dark,
+      );
+    },
+  );
+
   test('keys from a newer version are kept when saving', () async {
     await file.writeAsString('{"showReminderDetails": true, "future": 3}');
     final store = JsonFileSettingsStore(file);
@@ -129,6 +151,7 @@ void main() {
     expect(jsonDecode(await file.readAsString()), {
       'showReminderDetails': false,
       'language': null,
+      'appearance': 'system',
       'future': 3,
     });
   });

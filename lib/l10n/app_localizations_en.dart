@@ -194,6 +194,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLanguageSystem => 'Same as device';
 
   @override
+  String get settingsAppearance => 'Appearance';
+
+  @override
+  String get settingsAppearanceSystem => 'System';
+
+  @override
+  String get settingsAppearanceLight => 'Light';
+
+  @override
+  String get settingsAppearanceDark => 'Dark';
+
+  @override
   String get settingsReminderDetails => 'Show details in reminders';
 
   @override

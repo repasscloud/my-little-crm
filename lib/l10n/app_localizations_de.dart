@@ -197,6 +197,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsLanguageSystem => 'Wie das Gerät';
 
   @override
+  String get settingsAppearance => 'Erscheinungsbild';
+
+  @override
+  String get settingsAppearanceSystem => 'System';
+
+  @override
+  String get settingsAppearanceLight => 'Hell';
+
+  @override
+  String get settingsAppearanceDark => 'Dunkel';
+
+  @override
   String get settingsReminderDetails => 'Details in Erinnerungen anzeigen';
 
   @override
