@@ -162,6 +162,9 @@ Its SHA-256 fingerprint is
 
 ## 4a. Automated release (all platforms)
 
+> **Paused since 17 December 2026.** GitHub Actions builds and publishes nothing
+> for now: see [GITHUB-ACTIONS.md](GITHUB-ACTIONS.md).
+
 `.github/workflows/release.yml` runs on every push to `main` but only does
 anything when the pushed head commit's message is exactly `release` (any
 case). You can also start it by hand from the **Actions** tab on `main`.

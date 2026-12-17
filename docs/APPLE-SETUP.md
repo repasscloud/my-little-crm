@@ -184,9 +184,10 @@ is no version outside the App Store: use TestFlight.
 
 The workflows can also sign: `release.yml` and `macos-finish.yml` for a
 notarized ZIP, `macos-app-store.yml` for the Mac App Store. They need an
-`apple-release` environment, which **doesn't exist, on purpose**. Until it does,
-the **macos-notarize** job of a Release run fails; Android and Windows still
-publish.
+`apple-release` environment, which **doesn't exist, on purpose**, and they are
+paused ([GITHUB-ACTIONS.md](GITHUB-ACTIONS.md)). If you turn `release.yml` back
+on without the environment, its **macos-notarize** job fails; Android and
+Windows still publish.
 
 To use them one day, first create the environment with yourself as required
 reviewer and `main` as the only branch, and only then add these ten secrets to

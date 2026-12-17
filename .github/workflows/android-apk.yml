@@ -11,8 +11,8 @@ name: Android APK (test)
 # Not triggered by pull requests, so it never adds to PR validation minutes.
 
 on:
-  push:
-    branches: [ci/android-apk]
+#~   push:
+#~     branches: [ci/android-apk]
   workflow_dispatch:
 
 permissions:
@@ -27,46 +27,52 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
-  android:
-    name: Build Android APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: Write release keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]] \
-            || { echo "::error::set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"; exit 1; }
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-      - run: flutter pub get
-      # Same signing variables `frk release` passes locally (android/app/build.gradle.kts).
-      - run: flutter build apk --release
-        env:
-          FRK_RELEASE_SIGNING: '1'
-          FRK_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
-          FRK_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FRK_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FRK_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'mylittlecrm' }}
-      - name: Verify signature
-        run: scripts/ci/verify-apk.sh build/app/outputs/flutter-apk/app-release.apk
-      - name: Remove keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: android-apk-test
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 3
+  # Jobs are off to save minutes: docs/GITHUB-ACTIONS.md. # paused
+  paused: # paused
+    if: false # paused
+    runs-on: ubuntu-latest # paused
+    steps: # paused
+      - run: exit 0 # paused
+#~   android:
+#~     name: Build Android APK
+#~     runs-on: ubuntu-latest
+#~     timeout-minutes: 45
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+#~         with:
+#~           distribution: temurin
+#~           java-version: '17'
+#~       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+#~         with:
+#~           flutter-version: ${{ env.FLUTTER_VERSION }}
+#~           channel: stable
+#~           cache: true
+#~       - name: Write release keystore
+#~         env:
+#~           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+#~           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~         run: |
+#~           [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]] \
+#~             || { echo "::error::set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"; exit 1; }
+#~           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+#~       - run: flutter pub get
+#~       # Same signing variables `frk release` passes locally (android/app/build.gradle.kts).
+#~       - run: flutter build apk --release
+#~         env:
+#~           FRK_RELEASE_SIGNING: '1'
+#~           FRK_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+#~           FRK_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~           FRK_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~           FRK_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'mylittlecrm' }}
+#~       - name: Verify signature
+#~         run: scripts/ci/verify-apk.sh build/app/outputs/flutter-apk/app-release.apk
+#~       - name: Remove keystore
+#~         if: always()
+#~         run: rm -f "$RUNNER_TEMP/release.jks"
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: android-apk-test
+#~           path: build/app/outputs/flutter-apk/app-release.apk
+#~           if-no-files-found: error
+#~           retention-days: 3

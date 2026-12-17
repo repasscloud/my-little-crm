@@ -9,8 +9,8 @@ name: Release
 # It can also be started by hand from the Actions tab (main only). See docs/ANDROID-RELEASE.md.
 
 on:
-  push:
-    branches: [main]
+#~   push:
+#~     branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,265 +24,271 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
-  prepare:
-    name: Check version and notes
-    # GitHub compares strings case-insensitively, so "Release" works too.
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'release')
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read version from pubspec.yaml
-        id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          full=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//; s/[[:space:]]*$//')
-          version=${full%%+*}
-          [[ -n $version && $full == *+* ]] || { echo "::error::pubspec.yaml version needs a build number, e.g. 1.0.1+16 (got '$full')"; exit 1; }
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "::error::release v$version already exists; bump the version in pubspec.yaml"; exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Releasing $version (pubspec $full)"
-      - name: Extract release notes from CHANGELOG.md
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          mkdir -p notes
-          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[|^\[[0-9.]+\]:/ {f=0} f' \
-            CHANGELOG.md > notes/notes.md
-          [[ -s notes/notes.md ]] || { echo "::error::CHANGELOG.md has no '## [$VERSION]' section"; exit 1; }
-          name="my-little-crm-$VERSION"
-          cat >> notes/notes.md <<EOF
+  # Jobs are off to save minutes: docs/GITHUB-ACTIONS.md. # paused
+  paused: # paused
+    if: false # paused
+    runs-on: ubuntu-latest # paused
+    steps: # paused
+      - run: exit 0 # paused
+#~   prepare:
+#~     name: Check version and notes
+#~     # GitHub compares strings case-insensitively, so "Release" works too.
+#~     if: >-
+#~       github.ref == 'refs/heads/main' &&
+#~       (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'release')
+#~     runs-on: ubuntu-latest
+#~     outputs:
+#~       version: ${{ steps.version.outputs.version }}
+#~       tag: ${{ steps.version.outputs.tag }}
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - name: Read version from pubspec.yaml
+#~         id: version
+#~         env:
+#~           GH_TOKEN: ${{ github.token }}
+#~         run: |
+#~           full=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//; s/[[:space:]]*$//')
+#~           version=${full%%+*}
+#~           [[ -n $version && $full == *+* ]] || { echo "::error::pubspec.yaml version needs a build number, e.g. 1.0.1+16 (got '$full')"; exit 1; }
+#~           if gh release view "v$version" >/dev/null 2>&1; then
+#~             echo "::error::release v$version already exists; bump the version in pubspec.yaml"; exit 1
+#~           fi
+#~           echo "version=$version" >> "$GITHUB_OUTPUT"
+#~           echo "tag=v$version" >> "$GITHUB_OUTPUT"
+#~           echo "Releasing $version (pubspec $full)"
+#~       - name: Extract release notes from CHANGELOG.md
+#~         env:
+#~           VERSION: ${{ steps.version.outputs.version }}
+#~         run: |
+#~           mkdir -p notes
+#~           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[|^\[[0-9.]+\]:/ {f=0} f' \
+#~             CHANGELOG.md > notes/notes.md
+#~           [[ -s notes/notes.md ]] || { echo "::error::CHANGELOG.md has no '## [$VERSION]' section"; exit 1; }
+#~           name="my-little-crm-$VERSION"
+#~           cat >> notes/notes.md <<EOF
 
-          ### Downloads
+#~           ### Downloads
 
-          | Platform | File |
-          |---|---|
-          | Android | \`$name-android.apk\` |
-          | macOS (Apple silicon) | \`$name-macos.zip\` |
-          | Windows 10/11 (x64) | \`$name-windows-x64.zip\` |
+#~           | Platform | File |
+#~           |---|---|
+#~           | Android | \`$name-android.apk\` |
+#~           | macOS (Apple silicon) | \`$name-macos.zip\` |
+#~           | Windows 10/11 (x64) | \`$name-windows-x64.zip\` |
 
-          Each file has a matching \`.sha256\` checksum.
+#~           Each file has a matching \`.sha256\` checksum.
 
-          - **Android:** open the APK on your phone and allow "Install unknown apps" when asked.
-          - **macOS:** unzip and move **My Little CRM** to Applications. The download
-            is added once Apple has notarized it, so it can appear after the other files.
-          - **Windows:** unzip the whole folder anywhere and run \`my_little_crm.exe\`. If
-            SmartScreen warns about an unrecognised app, choose **More info → Run anyway**.
-          EOF
-          cat notes/notes.md
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: notes
-          path: notes/notes.md
-          if-no-files-found: error
+#~           - **Android:** open the APK on your phone and allow "Install unknown apps" when asked.
+#~           - **macOS:** unzip and move **My Little CRM** to Applications. The download
+#~             is added once Apple has notarized it, so it can appear after the other files.
+#~           - **Windows:** unzip the whole folder anywhere and run \`my_little_crm.exe\`. If
+#~             SmartScreen warns about an unrecognised app, choose **More info → Run anyway**.
+#~           EOF
+#~           cat notes/notes.md
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: notes
+#~           path: notes/notes.md
+#~           if-no-files-found: error
 
-  android:
-    name: Build Android APK
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: Write release keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]] \
-            || { echo "::error::set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"; exit 1; }
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-      - run: flutter pub get
-      # Same signing variables `frk release` passes locally (android/app/build.gradle.kts).
-      - run: flutter build apk --release
-        env:
-          FRK_RELEASE_SIGNING: '1'
-          FRK_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
-          FRK_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FRK_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FRK_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'mylittlecrm' }}
-      - name: Verify signature and package
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          scripts/ci/verify-apk.sh build/app/outputs/flutter-apk/app-release.apk
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/my-little-crm-$VERSION-android.apk"
-      - name: Remove keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: android
-          path: dist/
-          if-no-files-found: error
+#~   android:
+#~     name: Build Android APK
+#~     needs: prepare
+#~     runs-on: ubuntu-latest
+#~     timeout-minutes: 45
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+#~         with:
+#~           distribution: temurin
+#~           java-version: '17'
+#~       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+#~         with:
+#~           flutter-version: ${{ env.FLUTTER_VERSION }}
+#~           channel: stable
+#~           cache: true
+#~       - name: Write release keystore
+#~         env:
+#~           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+#~           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~         run: |
+#~           [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]] \
+#~             || { echo "::error::set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"; exit 1; }
+#~           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+#~       - run: flutter pub get
+#~       # Same signing variables `frk release` passes locally (android/app/build.gradle.kts).
+#~       - run: flutter build apk --release
+#~         env:
+#~           FRK_RELEASE_SIGNING: '1'
+#~           FRK_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+#~           FRK_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~           FRK_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+#~           FRK_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'mylittlecrm' }}
+#~       - name: Verify signature and package
+#~         env:
+#~           VERSION: ${{ needs.prepare.outputs.version }}
+#~         run: |
+#~           scripts/ci/verify-apk.sh build/app/outputs/flutter-apk/app-release.apk
+#~           mkdir -p dist
+#~           cp build/app/outputs/flutter-apk/app-release.apk "dist/my-little-crm-$VERSION-android.apk"
+#~       - name: Remove keystore
+#~         if: always()
+#~         run: rm -f "$RUNNER_TEMP/release.jks"
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: android
+#~           path: dist/
+#~           if-no-files-found: error
 
-  macos:
-    name: Build macOS app
-    needs: prepare
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter config --enable-macos-desktop --enable-macos-arm64-only
-      - run: flutter pub get
-      - run: flutter build macos --release
-      - name: Verify and package
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          app="build/macos/Build/Products/Release/My Little CRM.app"
-          codesign --verify --deep --strict "$app"
-          archs=$(lipo -archs "$app/Contents/MacOS/My Little CRM")
-          [[ $archs == arm64 ]] || { echo "::error::expected an arm64-only app, got: $archs"; exit 1; }
-          mkdir -p dist
-          # ditto keeps the bundle's symlinks, permissions and signature intact (zip -r doesn't).
-          ditto -c -k --sequesterRsrc --keepParent "$app" dist/app.zip
-          echo "$VERSION" > dist/version.txt
-      # Ad-hoc signed; input to macos-notarize below and to macos-app-store.yml.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-unsigned
-          path: dist/
-          if-no-files-found: error
-          overwrite: true
+#~   macos:
+#~     name: Build macOS app
+#~     needs: prepare
+#~     runs-on: macos-15
+#~     timeout-minutes: 45
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+#~         with:
+#~           flutter-version: ${{ env.FLUTTER_VERSION }}
+#~           channel: stable
+#~           cache: true
+#~       - run: flutter config --enable-macos-desktop --enable-macos-arm64-only
+#~       - run: flutter pub get
+#~       - run: flutter build macos --release
+#~       - name: Verify and package
+#~         env:
+#~           VERSION: ${{ needs.prepare.outputs.version }}
+#~         run: |
+#~           app="build/macos/Build/Products/Release/My Little CRM.app"
+#~           codesign --verify --deep --strict "$app"
+#~           archs=$(lipo -archs "$app/Contents/MacOS/My Little CRM")
+#~           [[ $archs == arm64 ]] || { echo "::error::expected an arm64-only app, got: $archs"; exit 1; }
+#~           mkdir -p dist
+#~           # ditto keeps the bundle's symlinks, permissions and signature intact (zip -r doesn't).
+#~           ditto -c -k --sequesterRsrc --keepParent "$app" dist/app.zip
+#~           echo "$VERSION" > dist/version.txt
+#~       # Ad-hoc signed; input to macos-notarize below and to macos-app-store.yml.
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: macos-unsigned
+#~           path: dist/
+#~           if-no-files-found: error
+#~           overwrite: true
 
-  macos-notarize:
-    name: Sign macOS app and submit to Apple
-    needs: [prepare, macos]
-    runs-on: macos-15
-    timeout-minutes: 30
-    environment: apple-release
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: macos-unsigned
-          path: unsigned
-      - name: Import certificate
-        env:
-          P12_1_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
-          P12_1_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-        run: scripts/ci/apple-credentials.sh
-      - name: Sign
-        run: |
-          mkdir -p signed notary
-          ditto -x -k unsigned/app.zip signed
-          scripts/sign-macos.sh "signed/My Little CRM.app" developer-id
-          ditto -c -k --sequesterRsrc --keepParent "signed/My Little CRM.app" notary/app.zip
-          (cd notary && shasum -a 256 app.zip > app.zip.sha256)
-          cp unsigned/version.txt notary/
-      # Submit without waiting: Apple can take hours.
-      - name: Submit for notarization
-        env:
-          API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-        run: |
-          scripts/ci/apple-credentials.sh
-          xcrun notarytool submit notary/app.zip --no-wait --output-format json \
-            --key "$RUNNER_TEMP/apple/AuthKey_$API_KEY_ID.p8" --key-id "$API_KEY_ID" \
-            --issuer "$API_ISSUER_ID" > submit.json
-          cat submit.json
-          plutil -extract id raw -o notary/submission-id.txt submit.json
-          {
-            echo "Submitted to Apple: \`$(cat notary/submission-id.txt)\`"
-            echo
-            echo "Then run: \`gh workflow run macos-finish.yml -f run_id=$GITHUB_RUN_ID\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-notary
-          path: notary/
-          if-no-files-found: error
-          overwrite: true
-      - name: Remove credentials
-        if: always()
-        run: scripts/ci/apple-credentials.sh --remove
+#~   macos-notarize:
+#~     name: Sign macOS app and submit to Apple
+#~     needs: [prepare, macos]
+#~     runs-on: macos-15
+#~     timeout-minutes: 30
+#~     environment: apple-release
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+#~         with:
+#~           name: macos-unsigned
+#~           path: unsigned
+#~       - name: Import certificate
+#~         env:
+#~           P12_1_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+#~           P12_1_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+#~         run: scripts/ci/apple-credentials.sh
+#~       - name: Sign
+#~         run: |
+#~           mkdir -p signed notary
+#~           ditto -x -k unsigned/app.zip signed
+#~           scripts/sign-macos.sh "signed/My Little CRM.app" developer-id
+#~           ditto -c -k --sequesterRsrc --keepParent "signed/My Little CRM.app" notary/app.zip
+#~           (cd notary && shasum -a 256 app.zip > app.zip.sha256)
+#~           cp unsigned/version.txt notary/
+#~       # Submit without waiting: Apple can take hours.
+#~       - name: Submit for notarization
+#~         env:
+#~           API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+#~           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+#~           API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+#~         run: |
+#~           scripts/ci/apple-credentials.sh
+#~           xcrun notarytool submit notary/app.zip --no-wait --output-format json \
+#~             --key "$RUNNER_TEMP/apple/AuthKey_$API_KEY_ID.p8" --key-id "$API_KEY_ID" \
+#~             --issuer "$API_ISSUER_ID" > submit.json
+#~           cat submit.json
+#~           plutil -extract id raw -o notary/submission-id.txt submit.json
+#~           {
+#~             echo "Submitted to Apple: \`$(cat notary/submission-id.txt)\`"
+#~             echo
+#~             echo "Then run: \`gh workflow run macos-finish.yml -f run_id=$GITHUB_RUN_ID\`"
+#~           } >> "$GITHUB_STEP_SUMMARY"
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: macos-notary
+#~           path: notary/
+#~           if-no-files-found: error
+#~           overwrite: true
+#~       - name: Remove credentials
+#~         if: always()
+#~         run: scripts/ci/apple-credentials.sh --remove
 
-  windows:
-    name: Build Windows app
-    needs: prepare
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - run: flutter config --enable-windows-desktop
-      - run: flutter pub get
-      - run: flutter build windows --release
-      - name: Package
-        shell: pwsh
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          $name = "my-little-crm-$env:VERSION-windows-x64"
-          New-Item -ItemType Directory -Force -Path staging, dist | Out-Null
-          Copy-Item -Recurse build/windows/x64/runner/Release "staging/$name"
-          Compress-Archive -Path "staging/$name" -DestinationPath "dist/$name.zip"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows
-          path: dist/
-          if-no-files-found: error
+#~   windows:
+#~     name: Build Windows app
+#~     needs: prepare
+#~     runs-on: windows-latest
+#~     timeout-minutes: 45
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+#~         with:
+#~           flutter-version: ${{ env.FLUTTER_VERSION }}
+#~           channel: stable
+#~           cache: true
+#~       - run: flutter config --enable-windows-desktop
+#~       - run: flutter pub get
+#~       - run: flutter build windows --release
+#~       - name: Package
+#~         shell: pwsh
+#~         env:
+#~           VERSION: ${{ needs.prepare.outputs.version }}
+#~         run: |
+#~           $name = "my-little-crm-$env:VERSION-windows-x64"
+#~           New-Item -ItemType Directory -Force -Path staging, dist | Out-Null
+#~           Copy-Item -Recurse build/windows/x64/runner/Release "staging/$name"
+#~           Compress-Archive -Path "staging/$name" -DestinationPath "dist/$name.zip"
+#~       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#~         with:
+#~           name: windows
+#~           path: dist/
+#~           if-no-files-found: error
 
-  release:
-    name: Publish GitHub release
-    needs: [prepare, android, windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-          pattern: '[anw]*' # android, notes, windows (macOS is added by macos-finish.yml)
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p dist
-          mv artifacts/android/* artifacts/windows/* dist/
-          cd dist
-          for f in *; do sha256sum "$f" > "$f.sha256"; done
-          ls -l
-          gh release create "$TAG" * \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "My Little CRM $VERSION" \
-            --notes-file ../artifacts/notes/notes.md \
-            --target "$GITHUB_SHA"
+#~   release:
+#~     name: Publish GitHub release
+#~     needs: [prepare, android, windows]
+#~     runs-on: ubuntu-latest
+#~     permissions:
+#~       contents: write
+#~     steps:
+#~       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+#~         with:
+#~           path: artifacts
+#~           pattern: '[anw]*' # android, notes, windows (macOS is added by macos-finish.yml)
+#~       - name: Create release
+#~         env:
+#~           GH_TOKEN: ${{ github.token }}
+#~           TAG: ${{ needs.prepare.outputs.tag }}
+#~           VERSION: ${{ needs.prepare.outputs.version }}
+#~         run: |
+#~           mkdir -p dist
+#~           mv artifacts/android/* artifacts/windows/* dist/
+#~           cd dist
+#~           for f in *; do sha256sum "$f" > "$f.sha256"; done
+#~           ls -l
+#~           gh release create "$TAG" * \
+#~             --repo "$GITHUB_REPOSITORY" \
+#~             --title "My Little CRM $VERSION" \
+#~             --notes-file ../artifacts/notes/notes.md \
+#~             --target "$GITHUB_SHA"
 
-  web-demo:
-    name: Publish web demo
-    needs: release
-    uses: ./.github/workflows/web-demo-deploy.yml
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+#~   web-demo:
+#~     name: Publish web demo
+#~     needs: release
+#~     uses: ./.github/workflows/web-demo-deploy.yml
+#~     secrets:
+#~       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+#~       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

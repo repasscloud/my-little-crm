@@ -68,6 +68,9 @@ whole message is `release` to `main`:
 git commit --allow-empty -m release && git push origin main
 ```
 
+> **Paused since 17 December 2026.** GitHub Actions builds and publishes nothing
+> for now: see [GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md).
+
 GitHub Actions (`release.yml`) builds all three platforms and creates release
 `v<version>`. It holds the signing secrets, notarizes macOS and publishes the
 web demo. It doesn't run `flutter analyze` or the tests itself: `Flutter
@@ -196,6 +199,9 @@ flutter build macos --debug
 ```
 
 ## Continuous integration
+
+> **Paused since 17 December 2026.** GitHub Actions builds and publishes nothing
+> for now: see [GITHUB-ACTIONS.md](docs/GITHUB-ACTIONS.md).
 
 The `Flutter validation` workflow runs on every pull request and on every push
 to `main`. Configure branch protection to require its checks before merging:

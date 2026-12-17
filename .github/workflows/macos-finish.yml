@@ -20,63 +20,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  finish:
-    name: Staple and publish
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
-    timeout-minutes: 45
-    environment: apple-release
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ inputs.run_id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check the run and download what was submitted
-        run: |
-          sha=$(scripts/ci/check-release-run.sh "$RUN_ID")
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name macos-notary --dir notary
-          (cd notary && shasum -a 256 -c app.zip.sha256)
-          version=$(cat notary/version.txt)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version"; exit 1; }
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha) \
-            || { echo "::error::release v$version does not exist yet"; exit 1; }
-          [[ $tag_sha == "$sha" ]] || { echo "::error::v$version was not built from run $RUN_ID"; exit 1; }
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Check Apple's result
-        env:
-          API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-        run: |
-          scripts/ci/apple-credentials.sh
-          id=$(cat notary/submission-id.txt)
-          auth=(--key "$RUNNER_TEMP/apple/AuthKey_$API_KEY_ID.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID")
-          xcrun notarytool wait "$id" "${auth[@]}" --timeout 20m --no-progress || true
-          status=$(xcrun notarytool info "$id" "${auth[@]}" --output-format json | plutil -extract status raw -)
-          echo "Status: $status"
-          if [[ $status == "In Progress" ]]; then
-            echo "::error::Apple is still processing $id; run this again later"; exit 1
-          elif [[ $status != Accepted ]]; then
-            xcrun notarytool log "$id" "${auth[@]}" || true
-            echo "::error::notarization $status"; exit 1
-          fi
-      - name: Remove credentials
-        if: always()
-        run: scripts/ci/apple-credentials.sh --remove
-      - name: Staple, verify and upload
-        run: |
-          mkdir -p app dist
-          ditto -x -k notary/app.zip app
-          app="app/My Little CRM.app"
-          xcrun stapler staple "$app"
-          xcrun stapler validate "$app"
-          codesign --verify --deep --strict "$app"
-          spctl --assess --type execute --verbose=4 "$app"
-          file="my-little-crm-$VERSION-macos.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$file"
-          cd dist
-          shasum -a 256 "$file" > "$file.sha256"
-          gh release upload "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY"
+  # Jobs are off to save minutes: docs/GITHUB-ACTIONS.md. # paused
+  paused: # paused
+    if: false # paused
+    runs-on: ubuntu-latest # paused
+    steps: # paused
+      - run: exit 0 # paused
+#~   finish:
+#~     name: Staple and publish
+#~     if: github.ref == 'refs/heads/main'
+#~     runs-on: macos-15
+#~     timeout-minutes: 45
+#~     environment: apple-release
+#~     permissions:
+#~       contents: write
+#~       actions: read
+#~     env:
+#~       GH_TOKEN: ${{ github.token }}
+#~       RUN_ID: ${{ inputs.run_id }}
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - name: Check the run and download what was submitted
+#~         run: |
+#~           sha=$(scripts/ci/check-release-run.sh "$RUN_ID")
+#~           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name macos-notary --dir notary
+#~           (cd notary && shasum -a 256 -c app.zip.sha256)
+#~           version=$(cat notary/version.txt)
+#~           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version"; exit 1; }
+#~           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha) \
+#~             || { echo "::error::release v$version does not exist yet"; exit 1; }
+#~           [[ $tag_sha == "$sha" ]] || { echo "::error::v$version was not built from run $RUN_ID"; exit 1; }
+#~           echo "VERSION=$version" >> "$GITHUB_ENV"
+#~       - name: Check Apple's result
+#~         env:
+#~           API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+#~           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+#~           API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+#~         run: |
+#~           scripts/ci/apple-credentials.sh
+#~           id=$(cat notary/submission-id.txt)
+#~           auth=(--key "$RUNNER_TEMP/apple/AuthKey_$API_KEY_ID.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID")
+#~           xcrun notarytool wait "$id" "${auth[@]}" --timeout 20m --no-progress || true
+#~           status=$(xcrun notarytool info "$id" "${auth[@]}" --output-format json | plutil -extract status raw -)
+#~           echo "Status: $status"
+#~           if [[ $status == "In Progress" ]]; then
+#~             echo "::error::Apple is still processing $id; run this again later"; exit 1
+#~           elif [[ $status != Accepted ]]; then
+#~             xcrun notarytool log "$id" "${auth[@]}" || true
+#~             echo "::error::notarization $status"; exit 1
+#~           fi
+#~       - name: Remove credentials
+#~         if: always()
+#~         run: scripts/ci/apple-credentials.sh --remove
+#~       - name: Staple, verify and upload
+#~         run: |
+#~           mkdir -p app dist
+#~           ditto -x -k notary/app.zip app
+#~           app="app/My Little CRM.app"
+#~           xcrun stapler staple "$app"
+#~           xcrun stapler validate "$app"
+#~           codesign --verify --deep --strict "$app"
+#~           spctl --assess --type execute --verbose=4 "$app"
+#~           file="my-little-crm-$VERSION-macos.zip"
+#~           ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$file"
+#~           cd dist
+#~           shasum -a 256 "$file" > "$file.sha256"
+#~           gh release upload "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY"

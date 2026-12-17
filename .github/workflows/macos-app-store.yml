@@ -25,58 +25,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  app-store:
-    name: Sign and upload
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
-    timeout-minutes: 45
-    environment: apple-release
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check the run and download the app
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-        run: |
-          scripts/ci/check-release-run.sh "$RUN_ID"
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name macos-unsigned --dir unsigned
-          mkdir -p app
-          ditto -x -k unsigned/app.zip app
-      - name: Import certificates
-        env:
-          P12_1_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
-          P12_1_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
-          P12_2_BASE64: ${{ secrets.APPLE_INSTALLER_P12_BASE64 }}
-          P12_2_PASSWORD: ${{ secrets.APPLE_INSTALLER_P12_PASSWORD }}
-        run: scripts/ci/apple-credentials.sh
-      - name: Sign and package
-        env:
-          PROFILE_BASE64: ${{ secrets.APPLE_STORE_PROFILE_BASE64 }}
-        run: |
-          [[ -n $PROFILE_BASE64 ]] || { echo "::error::set APPLE_STORE_PROFILE_BASE64"; exit 1; }
-          base64 --decode <<< "$PROFILE_BASE64" > "$RUNNER_TEMP/apple/store.provisionprofile"
-          scripts/sign-macos.sh "app/My Little CRM.app" app-store "$RUNNER_TEMP/apple/store.provisionprofile"
-          productbuild --component "app/My Little CRM.app" /Applications \
-            --sign "3rd Party Mac Developer Installer" my-little-crm.pkg
-          pkgutil --check-signature my-little-crm.pkg
-      - name: Validate and upload
-        env:
-          API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-          UPLOAD: ${{ inputs.upload }}
-        run: |
-          scripts/ci/apple-credentials.sh
-          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/apple"
-          xcrun altool --validate-app -f my-little-crm.pkg --type macos \
-            --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
-          if [[ $UPLOAD == true ]]; then
-            xcrun altool --upload-app -f my-little-crm.pkg --type macos \
-              --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
-          fi
-      - name: Remove credentials
-        if: always()
-        run: scripts/ci/apple-credentials.sh --remove
+  # Jobs are off to save minutes: docs/GITHUB-ACTIONS.md. # paused
+  paused: # paused
+    if: false # paused
+    runs-on: ubuntu-latest # paused
+    steps: # paused
+      - run: exit 0 # paused
+#~   app-store:
+#~     name: Sign and upload
+#~     if: github.ref == 'refs/heads/main'
+#~     runs-on: macos-15
+#~     timeout-minutes: 45
+#~     environment: apple-release
+#~     permissions:
+#~       contents: read
+#~       actions: read
+#~     steps:
+#~       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#~       - name: Check the run and download the app
+#~         env:
+#~           GH_TOKEN: ${{ github.token }}
+#~           RUN_ID: ${{ inputs.run_id }}
+#~         run: |
+#~           scripts/ci/check-release-run.sh "$RUN_ID"
+#~           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name macos-unsigned --dir unsigned
+#~           mkdir -p app
+#~           ditto -x -k unsigned/app.zip app
+#~       - name: Import certificates
+#~         env:
+#~           P12_1_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+#~           P12_1_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+#~           P12_2_BASE64: ${{ secrets.APPLE_INSTALLER_P12_BASE64 }}
+#~           P12_2_PASSWORD: ${{ secrets.APPLE_INSTALLER_P12_PASSWORD }}
+#~         run: scripts/ci/apple-credentials.sh
+#~       - name: Sign and package
+#~         env:
+#~           PROFILE_BASE64: ${{ secrets.APPLE_STORE_PROFILE_BASE64 }}
+#~         run: |
+#~           [[ -n $PROFILE_BASE64 ]] || { echo "::error::set APPLE_STORE_PROFILE_BASE64"; exit 1; }
+#~           base64 --decode <<< "$PROFILE_BASE64" > "$RUNNER_TEMP/apple/store.provisionprofile"
+#~           scripts/sign-macos.sh "app/My Little CRM.app" app-store "$RUNNER_TEMP/apple/store.provisionprofile"
+#~           productbuild --component "app/My Little CRM.app" /Applications \
+#~             --sign "3rd Party Mac Developer Installer" my-little-crm.pkg
+#~           pkgutil --check-signature my-little-crm.pkg
+#~       - name: Validate and upload
+#~         env:
+#~           API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+#~           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+#~           API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+#~           UPLOAD: ${{ inputs.upload }}
+#~         run: |
+#~           scripts/ci/apple-credentials.sh
+#~           export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/apple"
+#~           xcrun altool --validate-app -f my-little-crm.pkg --type macos \
+#~             --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+#~           if [[ $UPLOAD == true ]]; then
+#~             xcrun altool --upload-app -f my-little-crm.pkg --type macos \
+#~               --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+#~           fi
+#~       - name: Remove credentials
+#~         if: always()
+#~         run: scripts/ci/apple-credentials.sh --remove

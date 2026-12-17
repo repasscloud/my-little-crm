@@ -16,6 +16,9 @@ Flutter doesn't separate development packages, so a few that aren't in the app
 
 ## The check
 
+> The GitHub job is paused ([GITHUB-ACTIONS.md](GITHUB-ACTIONS.md)). Run the check
+> yourself before pushing.
+
 The **Licences and notices** job in `flutter-validation.yml` compares the app
 with `tool/licences/baseline.json`. It fails on a new package, Android library
 or bundled asset, a changed licence text, a licence it can't name, and an
