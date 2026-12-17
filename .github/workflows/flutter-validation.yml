@@ -38,6 +38,24 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  # Flags dependencies, Android libraries and bundled assets whose licence is
+  # new or unknown, or whose notice is missing (#127). See docs/LICENCES.md.
+  licences:
+    name: Licences and notices
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: List the Android libraries
+        run: tool/licences/android-libraries.sh "$RUNNER_TEMP/android-libraries.txt"
+      - run: dart run tool/licences/check.dart --gradle "$RUNNER_TEMP/android-libraries.txt"
+
   # Native SQLite (FTS4/FTS5 as shipped on macOS) through the real app build.
   # Commented out in b7a3183 with no failure on record: every completed run
   # before that passed in 2-4 minutes, and the only non-passing runs were

@@ -1,0 +1,152 @@
+[
+  {
+    "packages": [
+      "Noto Sans"
+    ],
+    "file": "assets/fonts/OFL.txt"
+  },
+  {
+    "packages": [
+      "Noto Sans KR"
+    ],
+    "file": "assets/fonts/OFL-NotoSansKR.txt"
+  },
+  {
+    "packages": [
+      "Material Icons"
+    ],
+    "file": "assets/licences/material-icons.txt",
+    "attribution": "Material Icons, by Google.\nhttps://fonts.google.com/icons"
+  },
+  {
+    "packages": [
+      "archive"
+    ],
+    "file": "assets/licences/archive-other.txt"
+  },
+  {
+    "packages": [
+      "image"
+    ],
+    "file": "assets/licences/image-other.txt"
+  },
+  {
+    "packages": [
+      "AndroidX"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "AndroidX (Jetpack) libraries.\nCopyright The Android Open Source Project",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "androidx."
+    ]
+  },
+  {
+    "packages": [
+      "Kotlin"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "Kotlin standard library, kotlinx.coroutines, kotlinx.serialization and JetBrains annotations.\nCopyright JetBrains s.r.o. and respective authors and developers",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "org.jetbrains.kotlin:",
+      "org.jetbrains.kotlinx:",
+      "org.jetbrains:annotations"
+    ]
+  },
+  {
+    "packages": [
+      "Gson"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "Copyright 2008 Google Inc.",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.google.code.gson:"
+    ]
+  },
+  {
+    "packages": [
+      "Error Prone annotations"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "Copyright The Error Prone Authors",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.google.errorprone:"
+    ]
+  },
+  {
+    "packages": [
+      "Guava"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "ListenableFuture.\nCopyright The Guava Authors",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.google.guava:"
+    ]
+  },
+  {
+    "packages": [
+      "JSpecify"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "Copyright The JSpecify Authors",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "org.jspecify:"
+    ]
+  },
+  {
+    "packages": [
+      "ReLinker"
+    ],
+    "file": "assets/licences/apache-2.0.txt",
+    "attribution": "Copyright KeepSafe Software, Inc.",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.getkeepsafe.relinker:"
+    ]
+  },
+  {
+    "packages": [
+      "desugar_jdk_libs"
+    ],
+    "file": "assets/licences/gpl-2.0-classpath.txt",
+    "attribution": "Core library desugaring for Android, by Google, from OpenJDK.\nGNU General Public License, version 2, with the Classpath Exception.\nSource code: https://github.com/google/desugar_jdk_libs",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.android.tools:desugar_jdk_libs"
+    ]
+  },
+  {
+    "packages": [
+      "desugar_jdk_libs"
+    ],
+    "file": "assets/licences/r8.txt",
+    "attribution": "desugar_jdk_libs_configuration",
+    "platforms": [
+      "android"
+    ],
+    "covers": [
+      "com.android.tools:desugar_jdk_libs_configuration"
+    ]
+  }
+]

@@ -37,6 +37,9 @@ data-safety fixes.
 - **Version and Contact support** in **More options > Settings**. Contact
   support opens a new message in the device's own email app; the app sends
   nothing itself.
+- **Open Source Licences** (#127) in **More options > Settings > Legal**: a
+  searchable list of the software, fonts and icons in the app, each with its
+  full licence text. It works offline.
 - **Korean in PDF reports**: records with Korean text can now be exported as
   PDF, whatever language the app is in. They used to be refused.
 - **Follow-up reminders** (#108): each open follow-up gets a local

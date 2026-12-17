@@ -104,6 +104,21 @@
       }
     }
   },
+  "settingsAbout": "About",
+  "settingsLegal": "Legal",
+  "openSourceLicences": "Open Source Licences",
+  "searchLicences": "Search licences",
+  "clearSearch": "Clear search",
+  "loadingLicences": "Loading licences",
+  "loadLicencesFailed": "Could not load the licences. Please try again.",
+  "licenceCount": "{count, plural, =1{1 notice} other{{count} notices}}",
+  "@licenceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "contactSupport": "Contact support",
   "contactSupportFailed": "Couldn't open an email app. Write to {email}.",
   "@contactSupportFailed": {

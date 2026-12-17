@@ -229,6 +229,39 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String get settingsAbout => 'Acerca de';
+
+  @override
+  String get settingsLegal => 'Información legal';
+
+  @override
+  String get openSourceLicences => 'Licencias de código abierto';
+
+  @override
+  String get searchLicences => 'Buscar licencias';
+
+  @override
+  String get clearSearch => 'Borrar búsqueda';
+
+  @override
+  String get loadingLicences => 'Cargando licencias';
+
+  @override
+  String get loadLicencesFailed =>
+      'No se pudieron cargar las licencias. Inténtalo de nuevo.';
+
+  @override
+  String licenceCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count avisos',
+      one: '1 aviso',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get contactSupport => 'Contactar con soporte';
 
   @override

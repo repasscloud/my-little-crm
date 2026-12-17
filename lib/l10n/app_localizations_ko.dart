@@ -221,6 +221,37 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get settingsAbout => '정보';
+
+  @override
+  String get settingsLegal => '법적 고지';
+
+  @override
+  String get openSourceLicences => '오픈 소스 라이선스';
+
+  @override
+  String get searchLicences => '라이선스 검색';
+
+  @override
+  String get clearSearch => '검색어 지우기';
+
+  @override
+  String get loadingLicences => '라이선스를 불러오는 중';
+
+  @override
+  String get loadLicencesFailed => '라이선스를 불러올 수 없습니다. 다시 시도해 주세요.';
+
+  @override
+  String licenceCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '고지 $count개',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get contactSupport => '지원팀에 문의';
 
   @override

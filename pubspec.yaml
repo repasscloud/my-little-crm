@@ -80,6 +80,9 @@ flutter:
     - assets/logo.png
     # The RePass Cloud intro, shown on first open.
     - assets/brand/
+    - assets/licences/
+    - assets/fonts/OFL.txt
+    - assets/fonts/OFL-NotoSansKR.txt
     - assets/fonts/NotoSans-Regular.ttf
     - assets/fonts/NotoSans-Bold.ttf
     # Korean PDFs only; trimmed, see docs/LOCALIZATION.md.

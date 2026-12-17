@@ -504,6 +504,54 @@ abstract class AppLocalizations {
   /// **'Version {version}'**
   String settingsVersion(String version);
 
+  /// No description provided for @settingsAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsAbout;
+
+  /// No description provided for @settingsLegal.
+  ///
+  /// In en, this message translates to:
+  /// **'Legal'**
+  String get settingsLegal;
+
+  /// No description provided for @openSourceLicences.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Source Licences'**
+  String get openSourceLicences;
+
+  /// No description provided for @searchLicences.
+  ///
+  /// In en, this message translates to:
+  /// **'Search licences'**
+  String get searchLicences;
+
+  /// No description provided for @clearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get clearSearch;
+
+  /// No description provided for @loadingLicences.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading licences'**
+  String get loadingLicences;
+
+  /// No description provided for @loadLicencesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the licences. Please try again.'**
+  String get loadLicencesFailed;
+
+  /// No description provided for @licenceCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 notice} other{{count} notices}}'**
+  String licenceCount(int count);
+
   /// No description provided for @contactSupport.
   ///
   /// In en, this message translates to:

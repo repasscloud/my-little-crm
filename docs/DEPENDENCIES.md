@@ -7,6 +7,9 @@ the resolved versions, and rerun `flutter analyze`, `flutter test`, the macOS
 integration test and `scripts/web-demo.sh build` (the demo's `sqlite3.wasm`
 follows the `sqlite3` version in `pubspec.lock`).
 
+After any change, follow [LICENCES.md](LICENCES.md): GitHub Actions fails on a
+licence nobody has reviewed.
+
 ## Direct dependencies
 
 | Package | Used for |

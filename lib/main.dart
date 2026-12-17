@@ -7,6 +7,7 @@ import 'core/log.dart';
 import 'data/local/settings_store.dart';
 import 'demo/demo_mode.dart';
 import 'features/intro/intro.dart';
+import 'features/licences/licences.dart';
 import 'features/reminders/reminder_reconciler.dart';
 import 'features/reminders/reminders.dart';
 import 'features/settings/settings.dart';
@@ -14,6 +15,7 @@ import 'features/settings/settings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorHandlers();
+  registerThirdPartyNotices();
   final navigatorKey = GlobalKey<NavigatorState>();
   ReminderReconciler? reminders;
   // Local preferences first (#109): they decide whether the intro is shown,

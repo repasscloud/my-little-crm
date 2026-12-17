@@ -7,6 +7,7 @@ import '../../core/l10n.dart';
 import '../../core/support.dart';
 
 import '../../domain/settings.dart';
+import '../licences/licences_screen.dart';
 
 /// The current [AppSettings], loaded from and saved to a [SettingsStore].
 /// A change applies at once; if it cannot be saved, it lasts for this run
@@ -227,6 +228,13 @@ class _AboutState extends State<_About> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Semantics(
+          header: true,
+          child: Text(
+            context.l10n.settingsAbout,
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.mail_outline),
@@ -244,6 +252,23 @@ class _AboutState extends State<_About> {
               ),
             ),
           ),
+        const SizedBox(height: 8),
+        Semantics(
+          header: true,
+          child: Text(
+            context.l10n.settingsLegal,
+            style: theme.textTheme.titleSmall,
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.description_outlined),
+          title: Text(context.l10n.openSourceLicences),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const LicencesScreen()),
+          ),
+        ),
         const SizedBox(height: 8),
         Text(
           context.l10n.settingsVersion('$version ($build)'),
