@@ -110,6 +110,24 @@ My Little CRM is an offline personal record of conversations. No account or sign
 | Content rights | Doesn't contain, show or access third-party content |
 | Age rating | Answer None or No to everything; expect 4+ |
 
+### Other languages
+
+The name is `My Little CRM` in all of them. Categories are set once for the
+whole app. These were translated by machine, not checked by a native speaker.
+
+| Language | Subtitle (30 at most) |
+| --- | --- |
+| English | `Your private call & chat notes` |
+| German | `Notizen zu deinen Gesprächen` |
+| Spanish (Spain) | `Notas privadas de tus llamadas` |
+| French | `Vos échanges, notés en privé` |
+| Italian | `Note private delle chiamate` |
+| Korean | `나만의 통화 및 대화 기록` |
+| Portuguese (Brazil) | `Notas privadas de conversas` |
+| Chinese (Simplified) | `私密记录每次通话与沟通` |
+
+The app itself isn't in Chinese: those users see it in English.
+
 ## Pricing and App Privacy
 
 | Field | Enter |
