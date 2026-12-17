@@ -9,14 +9,19 @@ import 'package:iphone_duo/iphone_duo.dart';
 import 'package:my_little_crm/app.dart';
 
 import 'sample_data.dart';
+import 'sample_text.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   WidgetsApp.debugAllowBannerOverride = false;
   final navigator = GlobalKey<NavigatorState>();
+  // The device's language (app_store.sh sets it), if the app has it.
+  final code = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+  final language = sampleDemo.containsKey(code) ? code : 'en';
+  final demo = sampleDemo[language]!;
   runApp(
     MyLittleCrmApp(
-      service: await sampleLedger(today: DateTime.now()),
+      service: await sampleLedger(today: DateTime.now(), language: language),
       navigatorKey: navigator,
     ),
   );
@@ -36,20 +41,23 @@ Future<void> main() async {
     await settle();
   }
 
-  // Phones have a bottom bar, tablets a rail, and the closed iPhone Duo the
-  // tabs in the status bar's column.
-  const tabs = ['Interactions', 'Follow-ups', 'Parties', 'Search'];
-  Future<void> tab(String label) async {
+  // The tabs by position, so it works in every language. Phones have a
+  // bottom bar, tablets a rail, and the closed iPhone Duo the tabs in the
+  // status bar's column.
+  const followUps = 1, parties = 2, search = 3;
+  Future<void> tab(int index) async {
     final side = find.byType(SideTabBar);
+    final bar = find.byType(NavigationBar);
     if (side.evaluate().isNotEmpty) {
-      app.widget<SideTabBar>(side).onTap(tabs.indexOf(label));
-      await settle();
-      return;
+      app.widget<SideTabBar>(side).onTap(index);
+    } else if (bar.evaluate().isNotEmpty) {
+      app.widget<NavigationBar>(bar).onDestinationSelected!(index);
+    } else {
+      app
+          .widget<NavigationRail>(find.byType(NavigationRail))
+          .onDestinationSelected!(index);
     }
-    final bar = find.byType(NavigationBar).evaluate().isEmpty
-        ? find.byType(NavigationRail)
-        : find.byType(NavigationBar);
-    await tap(find.descendant(of: bar, matching: find.text(label)));
+    await settle();
   }
 
   void type(Finder field, String text) {
@@ -79,22 +87,25 @@ Future<void> main() async {
     app.widget<SideToolbarButton>(duoAdd.first).onPressed!();
     await settle();
   } else {
-    await tap(find.text('Add interaction'));
+    await tap(find.byType(FloatingActionButton));
   }
-  type(find.byKey(const Key('party-name')), 'Harbour Bank');
+  type(find.byKey(const Key('party-name')), demo.party);
+  type(find.byKey(const Key('summary')), demo.summary);
   type(
-    find.byKey(const Key('summary')),
-    'Called to chase the duplicate charge refund',
+    find.descendant(
+      of: find.byKey(const ValueKey('field-contact')),
+      matching: find.byType(TextFormField),
+    ),
+    demo.contact,
   );
-  type(find.widgetWithText(TextFormField, 'Contact name (optional)'), 'Marcus');
   await shoot('02-add-interaction');
   navigator.currentState!.pop();
   await settle();
 
-  await tab('Follow-ups');
+  await tab(followUps);
   await shoot('03-follow-ups');
 
-  await tab('Parties');
+  await tab(parties);
   if (!wide) await shoot('04-parties'); // a tablet shows it in the next one
   await tap(find.text('Brightwave Energy'));
   await shoot('05-party-history');
@@ -103,8 +114,8 @@ Future<void> main() async {
     await settle();
   }
 
-  await tab('Search');
-  type(find.byType(TextField), 'refund');
+  await tab(search);
+  type(find.byType(TextField), demo.search);
   await shoot('06-search');
   stdout.writeln('SHOTS DONE');
 }

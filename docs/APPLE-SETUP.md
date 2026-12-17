@@ -159,8 +159,15 @@ update the two IDs in `~/.zshrc`.
   | `ipad-13` | iPad 13-inch | 2064 × 2752 |
   | `mac` | Mac | 2880 × 1800 |
 
+  Files are named `{number}-{model}-{language}-{screen}.png`. `iphone-medium`
+  and `ipad-13` come in every language (en, de, es, fr, it, ko, pt-BR), with
+  the sample records translated; the others are English.
+
+  The app preview video, `docs/app-store/previews/iphone-medium.mp4`, is
+  made by `tool/store_listing/app_preview.sh`.
+
   Apple will also require iPhone Duo screenshots from April 2027. Remake just
-  one set with `tool/store_listing/app_store.sh iphone-duo-closed`.
+  one set with, for example, `tool/store_listing/app_store.sh iphone-medium`.
 - **Export compliance**: already answered by `ITSAppUsesNonExemptEncryption` in
   both `Info.plist` files.
 - **App Review notes**: offline app, no account needed.

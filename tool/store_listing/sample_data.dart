@@ -3,14 +3,22 @@ import 'package:my_little_crm/core/clock.dart';
 import 'package:my_little_crm/domain/crm_service.dart';
 import 'package:my_little_crm/domain/models.dart';
 
+import 'sample_text.dart';
+
 /// Fixed "now" so the sample data and form dates are deterministic.
 final sampleNow = DateTime(2026, 11, 14, 10, 30);
 
 /// A ledger in memory only; the app's real database is never opened.
 ///
 /// [today] moves every date so the records are as old as they were on
-/// [sampleNow], for pictures that show the device's own date.
-Future<CrmService> sampleLedger({DateTime? today}) async {
+/// [sampleNow], for pictures that show the device's own date. [language] is
+/// one of the app's language codes; the records are in English otherwise.
+Future<CrmService> sampleLedger({
+  DateTime? today,
+  String language = 'en',
+}) async {
+  final words = sampleText[language] ?? const <String, String>{};
+  String t(String english) => words[english] ?? english;
   final now = today ?? sampleNow;
   final days = DateTime.utc(now.year, now.month, now.day)
       .difference(DateTime.utc(sampleNow.year, sampleNow.month, sampleNow.day))
@@ -29,13 +37,13 @@ Future<CrmService> sampleLedger({DateTime? today}) async {
     DateTime? followUp,
   }) => service.createInteraction(
     CreateInteractionCommand(
-      partyName: party,
-      summary: summary,
+      partyName: t(party),
+      summary: t(summary),
       timestamp: moved(at),
       method: method,
-      contactName: contact,
+      contactName: contact == null ? null : t(contact),
       referenceNumbers: refs,
-      commitment: commitment,
+      commitment: commitment == null ? null : t(commitment),
       followUpDueAt: followUp == null ? null : moved(followUp),
     ),
   );

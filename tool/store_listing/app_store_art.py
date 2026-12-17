@@ -58,6 +58,12 @@ def paste(canvas, item, centre_x, centre_y):
     canvas.paste(img, (round(centre_x - img.width / 2), round(centre_y - img.height / 2)), img)
 
 
+def shot(model, name):
+    """An English screenshot: {number}-{model}-{language}-{screen}.png."""
+    number, screen = name.split('-', 1)
+    return SHOTS / model / f'{number}-{model}-en-{screen}.png'
+
+
 def glow(canvas, centre, radius, colour, opacity):
     layer = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
     x, y = centre
@@ -76,8 +82,8 @@ def compose(size, safe):
 
     # Key content, inside the safe area: an iPad and an iPhone, side by side.
     def pair(ipad_h, phone_h, gap):
-        ipad = card(SHOTS / 'ipad-13/05-party-history.png', ipad_h, 0.05)
-        phone = card(SHOTS / 'iphone-large/01-interactions.png', phone_h, 0.12)
+        ipad = card(shot('ipad-13', '05-party-history'), ipad_h, 0.05)
+        phone = card(shot('iphone-large', '01-interactions'), phone_h, 0.12)
         iw = ipad[0].width - 2 * ipad[1]
         pw = phone[0].width - 2 * phone[1]
         return ipad, phone, iw, pw, iw + gap + pw
@@ -95,7 +101,7 @@ def compose(size, safe):
     for direction, names in ((-1, ['03-follow-ups', '04-parties']), (1, ['06-search', '05-party-history'])):
         edge = left if direction < 0 else left + total
         for n, name in enumerate(names):
-            c = card(SHOTS / f'iphone-large/{name}.png', round(ph * (0.9 - 0.08 * n)), 0.12)
+            c = card(shot('iphone-large', name), round(ph * (0.9 - 0.08 * n)), 0.12)
             cw = c[0].width - 2 * c[1]
             edge += direction * (step + cw / 2)
             paste(canvas, c, edge, cy + sh * 0.03)
