@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iphone_duo/iphone_duo.dart';
 import 'package:my_little_crm/app.dart';
 
 import 'sample_data.dart';
@@ -35,8 +36,16 @@ Future<void> main() async {
     await settle();
   }
 
-  // Phones have a bottom bar, tablets a rail.
+  // Phones have a bottom bar, tablets a rail, and the closed iPhone Duo the
+  // tabs in the status bar's column.
+  const tabs = ['Interactions', 'Follow-ups', 'Parties', 'Search'];
   Future<void> tab(String label) async {
+    final side = find.byType(SideTabBar);
+    if (side.evaluate().isNotEmpty) {
+      app.widget<SideTabBar>(side).onTap(tabs.indexOf(label));
+      await settle();
+      return;
+    }
     final bar = find.byType(NavigationBar).evaluate().isEmpty
         ? find.byType(NavigationRail)
         : find.byType(NavigationBar);
@@ -57,12 +66,21 @@ Future<void> main() async {
   }
 
   await Future<void>.delayed(const Duration(seconds: 4));
-  final wide = find.byType(NavigationBar).evaluate().isEmpty;
+  final wide =
+      find.byType(NavigationBar).evaluate().isEmpty &&
+      find.byType(SideTabBar).evaluate().isEmpty;
   // On a tablet, fill the pane beside the list.
   if (wide) await tap(find.text('Brightwave Energy'));
   await shoot('01-interactions');
 
-  await tap(find.text('Add interaction'));
+  // The closed iPhone Duo's Add is a round button in the side column.
+  final duoAdd = find.widgetWithIcon(SideToolbarButton, Icons.add);
+  if (duoAdd.evaluate().isNotEmpty) {
+    app.widget<SideToolbarButton>(duoAdd.first).onPressed!();
+    await settle();
+  } else {
+    await tap(find.text('Add interaction'));
+  }
   type(find.byKey(const Key('party-name')), 'Harbour Bank');
   type(
     find.byKey(const Key('summary')),

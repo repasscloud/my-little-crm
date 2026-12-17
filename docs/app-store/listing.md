@@ -72,7 +72,7 @@ call log,notes,contacts,complaint,follow up,reminder,journal,history,refund,offl
 | Support URL | `https://repasscloud.com/contact/` |
 | Marketing URL | `https://repasscloud.com/products/my-little-crm/` |
 | Copyright | `2026 RePass Cloud Pty Ltd` |
-| Screenshots | `screenshots/iphone-large`, `iphone-medium`, `ipad-13` |
+| Screenshots | `screenshots/iphone-large`, `iphone-medium`, `iphone-duo-closed`, `ipad-13` |
 
 ### What's New (4,000 at most)
 
