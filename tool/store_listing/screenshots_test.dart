@@ -12,10 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
-import 'package:my_little_crm/core/clock.dart';
-import 'package:my_little_crm/domain/crm_service.dart';
-import 'package:my_little_crm/domain/models.dart';
-import 'package:my_little_crm/domain/repositories.dart';
+
+import 'sample_data.dart';
 
 class _Device {
   const _Device(this.folder, this.physicalSize, this.devicePixelRatio);
@@ -30,9 +28,6 @@ const _devices = [
   _Device('tablet-7in', Size(1080, 1920), 1.875), // 576 x 1024 dp
   _Device('tablet-10in', Size(1620, 2880), 2.025), // 800 x ~1422 dp
 ];
-
-// Fixed "now" so the sample data and form dates are deterministic.
-final _now = DateTime(2026, 11, 14, 10, 30);
 
 Future<void> _loadFonts() async {
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
@@ -57,112 +52,12 @@ Future<void> _loadFonts() async {
   await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
 }
 
-Future<CrmService> _seededService() async {
-  final service = CrmService(
-    parties: MemoryPartyRepository(),
-    interactions: MemoryInteractionRepository(),
-    clock: FixedClock(_now),
-  );
-  Future<void> add(
-    String party,
-    String summary,
-    DateTime at, {
-    CommunicationMethod method = CommunicationMethod.phone,
-    String? contact,
-    List<String> refs = const [],
-    String? commitment,
-    DateTime? followUp,
-  }) => service.createInteraction(
-    CreateInteractionCommand(
-      partyName: party,
-      summary: summary,
-      timestamp: at,
-      method: method,
-      contactName: contact,
-      referenceNumbers: refs,
-      commitment: commitment,
-      followUpDueAt: followUp,
-    ),
-  );
-
-  await add(
-    'Brightwave Energy',
-    'Disputed estimated meter reading',
-    DateTime(2026, 11, 13, 14, 20),
-    contact: 'Priya',
-    refs: ['CASE-48213'],
-    commitment: 'Bill to be re-issued from an actual reading',
-    followUp: DateTime(2026, 11, 20, 9),
-  );
-  await add(
-    'Harbour Bank',
-    'Refund for duplicate card charge',
-    DateTime(2026, 11, 12, 11, 5),
-    method: CommunicationMethod.chat,
-    contact: 'Marcus',
-    refs: ['TXN-99021'],
-    commitment: 'Refund within 5 business days',
-    followUp: DateTime(2026, 11, 19, 9),
-  );
-  await add(
-    'BrightSure Insurance',
-    'Revised home insurance quote promised',
-    DateTime(2026, 11, 11, 16, 40),
-    method: CommunicationMethod.email,
-    contact: 'Alex Chen',
-    refs: ['Q-301177'],
-    commitment: 'New quote emailed by Friday',
-    followUp: DateTime(2026, 11, 15, 9),
-  );
-  await add(
-    'Northside Property Management',
-    'Leaking kitchen tap reported',
-    DateTime(2026, 11, 10, 9, 15),
-    contact: 'Dana',
-    refs: ['MR-5520'],
-    commitment: 'Plumber booked for next week',
-    followUp: DateTime(2026, 11, 18, 9),
-  );
-  await add(
-    'Swift Mobile',
-    'Plan downgrade confirmed',
-    DateTime(2026, 11, 7, 13, 0),
-    method: CommunicationMethod.chat,
-    refs: ['SM-77310'],
-    commitment: 'New plan starts next billing cycle',
-  );
-  await add(
-    'Brightwave Energy',
-    'Asked for refund of late fee',
-    DateTime(2026, 11, 4, 10, 30),
-    contact: 'Tom',
-    refs: ['CASE-47950'],
-    commitment: 'Late fee waived as a one-off',
-  );
-  await add(
-    'City Council',
-    'Bin replacement requested',
-    DateTime(2026, 11, 3, 15, 45),
-    method: CommunicationMethod.email,
-    refs: ['CRM-208841'],
-    commitment: 'New bin delivered within 10 days',
-  );
-  await add(
-    'Brightwave Energy',
-    'Moved to monthly billing',
-    DateTime(2026, 10, 21, 12, 10),
-    method: CommunicationMethod.letter,
-    refs: ['ACC-1182-339'],
-  );
-  return service;
-}
-
 Future<void> _pumpApp(WidgetTester tester, _Device device) async {
   FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
   tester.view.physicalSize = device.physicalSize;
   tester.view.devicePixelRatio = device.devicePixelRatio;
   addTearDown(tester.view.reset);
-  final service = await tester.runAsync(_seededService);
+  final service = await tester.runAsync(sampleLedger);
   await tester.pumpWidget(MyLittleCrmApp(service: service));
   await tester.pumpAndSettle();
 }

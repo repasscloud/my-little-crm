@@ -20,7 +20,7 @@ TEAL = (22, 190, 160)
 
 
 def app_icon() -> None:
-    """512x512 opaque PNG: the transparent launcher art on white."""
+    """512x512 opaque PNG: the launcher art, on white."""
     art = Image.open(SOURCE_ICON).convert("RGBA")
     canvas = Image.new("RGBA", art.size, (255, 255, 255, 255))
     canvas.alpha_composite(art)

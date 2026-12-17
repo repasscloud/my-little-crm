@@ -122,12 +122,24 @@ notarization and uploads, so CI needs no app-specific password.
 
 ### Listing (before the first review)
 
-- **App Privacy**: answer from what the app really does, plus a public
-  **privacy policy URL** and a **support URL**.
+- **App Privacy**: answer from what the app really does. The app collects no
+  data.
+- **Privacy policy URL**: `https://repasscloud.com/legal/my-little-crm-privacy/`
+- **Support URL**: `https://repasscloud.com/contact/`
+- **Marketing URL** (optional): `https://repasscloud.com/products/my-little-crm/`
 - Description, keywords, category (the Mac build declares Productivity), age
   rating, price and availability, copyright.
-- **Screenshots**: macOS at 1280×800, 1440×900, 2560×1600 or 2880×1800; iPhone
-  and iPad at the sizes App Store Connect asks for. Use fictional data only.
+- **Screenshots**: ready in [`docs/app-store/screenshots`](app-store/screenshots),
+  with fictional data only. Remake them with `tool/store_listing/app_store.sh`.
+
+  | Folder | Upload as | Pixels |
+  |---|---|---|
+  | `iphone-large` | iPhone, Dynamic Island (large) | 1320 × 2868 |
+  | `iphone-medium` | iPhone, Dynamic Island (medium) | 1206 × 2622 |
+  | `ipad-13` | iPad 13-inch | 2064 × 2752 |
+  | `mac` | Mac | 2880 × 1800 |
+
+  Apple will also require iPhone Duo screenshots from April 2027.
 - **Export compliance**: answer when a build is processed. To skip the question
   later, add `ITSAppUsesNonExemptEncryption` to the Info.plist once you have
   confirmed the answer.
@@ -181,10 +193,8 @@ App Store. No CI workflow builds iOS yet, so releases are from your Mac.
 
 ### Before the first upload
 
-- **Icon**: `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png`
-  has an alpha channel, which App Store uploads normally reject. Export it again
-  without transparency.
-- **Screenshots**: iPhone and iPad sets are both required, since iPad is supported.
+- **Icon**: the iOS icons are opaque, on white. Keep them without an alpha
+  channel, which App Store uploads reject.
 - **Test on a real iPhone and iPad**, including rotation, and exporting and
   sharing files.
 - If validation asks for a privacy manifest, add
