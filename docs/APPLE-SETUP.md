@@ -145,6 +145,7 @@ update the two IDs in `~/.zshrc`.
 - **Privacy policy URL**: `https://repasscloud.com/legal/my-little-crm-privacy/`
 - **Support URL**: `https://repasscloud.com/contact/`
 - **Marketing URL** (optional): `https://repasscloud.com/products/my-little-crm/`
+- **All the text to paste**: [app-store/listing.md](app-store/listing.md)
 - Description, keywords, category (the Mac build declares Productivity), age
   rating, price and availability, copyright.
 - **Screenshots**: ready in [`docs/app-store/screenshots`](app-store/screenshots),
