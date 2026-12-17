@@ -23,3 +23,11 @@ notes.txt
 
 # Wrangler (Cloudflare) local state: account cache, `wrangler pages dev` temp files
 .wrangler/
+
+# Apple signing files live in ~/.apple-keys, never here (docs/APPLE-SETUP.md)
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.provisionprofile
+*.mobileprovision
