@@ -134,7 +134,7 @@ update the two IDs in `~/.zshrc`.
 
 1. [Apps](https://appstoreconnect.apple.com/apps) → **+** → **New App**.
 2. Tick **macOS** and **iOS**. Name `My Little CRM` (must be unique in the
-   store), your language, the bundle ID above, SKU `mylittlecrm`.
+   store), your language, the bundle ID above, SKU `REPASSCLOUD-MYLITTLECRM`.
 3. One record with both platforms and the same bundle ID makes a **universal
    purchase**. Each platform still has its own builds, screenshots and review.
 
