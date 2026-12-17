@@ -9,7 +9,7 @@ What to create at Apple and store in GitHub so My Little CRM can ship as:
 For day-to-day releases see [APPLE-RELEASE.md](APPLE-RELEASE.md).
 
 | | Value |
-|---|---|
+| --- | --- |
 | Team ID | `S4B6L5VAFG` |
 | Bundle ID (all Apple platforms) | `com.repasscloud.mylittlecrm` |
 | GitHub environment | `apple-release` |
@@ -58,7 +58,7 @@ One App ID covers macOS, iOS and iPadOS.
 Developer ID certificates may need the team's Account Holder.
 
 | Certificate | For | Status on 2026-11-25 |
-|---|---|---|
+| --- | --- | --- |
 | Developer ID Application | macOS self-install | in your keychain |
 | Apple Distribution | macOS and iOS App Store apps | **create** |
 | Mac Installer Distribution | macOS App Store `.pkg` | **create** |
@@ -133,7 +133,7 @@ notarization and uploads, so CI needs no app-specific password.
   with fictional data only. Remake them with `tool/store_listing/app_store.sh`.
 
   | Folder | Upload as | Pixels |
-  |---|---|---|
+  | --- | --- | --- |
   | `iphone-large` | iPhone, Dynamic Island (large) | 1320 × 2868 |
   | `iphone-medium` | iPhone, Dynamic Island (medium) | 1206 × 2622 |
   | `ipad-13` | iPad 13-inch | 2064 × 2752 |
@@ -165,18 +165,21 @@ Then one at a time; each prompts, so nothing lands in shell history:
 ```bash
 gh secret set APPLE_API_ISSUER_ID --env apple-release
 ```
+
 ```bash
 gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD --env apple-release
 ```
+
 ```bash
 gh secret set APPLE_DISTRIBUTION_P12_PASSWORD --env apple-release
 ```
+
 ```bash
 gh secret set APPLE_INSTALLER_P12_PASSWORD --env apple-release
 ```
 
 | Needed for | Secrets |
-|---|---|
+| --- | --- |
 | Self-install | `APPLE_DEVELOPER_ID_P12_*`, `APPLE_API_*` |
 | macOS App Store | `APPLE_DISTRIBUTION_P12_*`, `APPLE_INSTALLER_P12_*`, `APPLE_STORE_PROFILE_BASE64`, `APPLE_API_*` |
 
@@ -226,7 +229,7 @@ Or drop the `.ipa` into Apple's **Transporter** app. After processing, test it i
 ## Renewing
 
 | Item | When it expires or leaks |
-|---|---|
+| --- | --- |
 | Certificate | create a new one, export it, reset its two secrets; regenerate the profile (Apple Distribution) |
 | Profile | regenerate, reset `APPLE_STORE_PROFILE_BASE64` |
 | API key | revoke it in App Store Connect, create another, reset the three `APPLE_API_*` secrets |

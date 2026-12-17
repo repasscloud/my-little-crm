@@ -5,7 +5,7 @@
 ## Executive summary
 
 | Item | Value |
-|---|---|
+| --- | --- |
 | Starting version / commit | 1.1.2+18 · `faffeb9` (unchanged; CHANGELOG entries are under `[Unreleased]`) |
 | Final integration commit | `27c4ded` on `overnight/integration-2026-12-15` (pushed; no PR; never merge it) |
 | Issues reviewed | 31 open issues (#75's whole queue, epics #41–#51, #56, #43, #44, #7, #26) |
@@ -39,7 +39,7 @@ What changed, by area:
 Merge **in this order, using merge commits (not squash)**. The order is the one the integration branch used. Every conflict between chains has already been resolved once there, and `docs/reports/INTEGRATION-NOTES.md` on that branch records each resolution. Where a later PR conflicts with `main`, use the integration branch's version of the file as the reference.
 
 | Merge order | PR | Title | Source branch | Target branch | Depends on | Codex status | CI status | Issues addressed |
-|---|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | [#97](https://github.com/repasscloud/my-little-crm/pull/97) | fix: validate ledger imports before writing (#63, #77) and align memory repositories (#78) | `overnight/a1-import-validation` | `main` | — | ✅ clean @`8785ca7` | ✅ pass | Closes [#63](https://github.com/repasscloud/my-little-crm/issues/63), Closes [#77](https://github.com/repasscloud/my-little-crm/issues/77), Closes [#78](https://github.com/repasscloud/my-little-crm/issues/78) |
 | 2 | [#102](https://github.com/repasscloud/my-little-crm/pull/102) | fix: atomic party+interaction writes, consistent snapshots and preserved party dates (#74, #76) | `overnight/a2-atomic-writes` | `overnight/a1-import-validation` | [#97](https://github.com/repasscloud/my-little-crm/pull/97) | ✅ clean @`b90ebfd` | ✅ pass | Closes [#74](https://github.com/repasscloud/my-little-crm/issues/74), Closes [#76](https://github.com/repasscloud/my-little-crm/issues/76) |
 | 3 | [#106](https://github.com/repasscloud/my-little-crm/pull/106) | fix: recoverable startup, pre-migration backups and error logging (#72, #80, #79) | `overnight/a3-recoverable-startup` | `overnight/a2-atomic-writes` | [#102](https://github.com/repasscloud/my-little-crm/pull/102) | ✅ clean @`72464b4` | ✅ pass | Closes [#72](https://github.com/repasscloud/my-little-crm/issues/72), Closes [#79](https://github.com/repasscloud/my-little-crm/issues/79), Closes [#80](https://github.com/repasscloud/my-little-crm/issues/80) |
@@ -110,7 +110,7 @@ graph LR
 Codex (`chatgpt-codex-connector`) reviewed every PR. A PR counts as clean only when Codex's review-state marker names the PR's current head commit with no findings, and no review threads are unresolved.
 
 | PR | Rounds | Findings | Resolved | Unresolved | Latest reviewed SHA | Status |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | [#94](https://github.com/repasscloud/my-little-crm/pull/94) | 1 | 0 | 0 | 0 | `bf0d0bb` | ✅ CLEAN |
 | [#95](https://github.com/repasscloud/my-little-crm/pull/95) | 2 | 1 | 1 | 0 | `82becb4` | ✅ CLEAN |
 | [#96](https://github.com/repasscloud/my-little-crm/pull/96) | 1 | 0 | 0 | 0 | `612e6ce` | ✅ CLEAN |
@@ -148,7 +148,7 @@ Notable findings:
 Legend: ✅ verified · ⚠️ partial · ❌ not verified (no device, simulator or runner available, or not attempted).
 
 | Platform | Build | Automated (unit/widget) | Integration | Visual | Limitations / remaining manual testing |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Android | ✅ CI debug APK (run 49376657521) | ✅ host `flutter test` | ✅ CI emulator API 34 and 35: journey tests pass on integration `27c4ded` | ❌ no screenshots | Notification permission prompt and delivery on a device. Backup on Android 7–10: the fallback is unit-tested only (#116). Multi-word search fix (#119) verified only through the emulator journey. |
 | iPhone | ✅ local and CI simulator builds | ✅ | ⚠️ local iOS 27.2 simulator: core_journey 6/6 on the integration code. ❌ CI (iOS 18.5): the tool never connects to the VM service; bisected to B3's notification-delegate line (#125) | ⚠️ C4 iPhone simulator screenshots, light and dark | Notification prompt and tap-to-open on a device. |
 | iPhone Duo closed | ✅ simulator build (iOS 27.2 runtime) | ✅ Duo layout widget tests (C3, C6) | ❌ | ✅ simulator screenshots: side column (C3), editor with keyboard bar (C6) | Real device. |
@@ -164,7 +164,7 @@ Legend: ✅ verified · ⚠️ partial · ❌ not verified (no device, simulator
 All built from integration commit `27c4ded`. None are committed to git, and none are signed, notarised or uploaded.
 
 | Artefact | Location | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Wasm web demo | `~/Developer/mlc-overnight-builds/27c4ded/web-demo-wasm.tar.gz` | Local build; passes `check-web-demo.sh` |
 | Android debug APK | `~/Developer/mlc-overnight-builds/27c4ded/platform-matrix-android-debug-apk/` | CI run 49376657521; GitHub copy expires 2026-12-17 |
 | macOS debug .app, unsigned | `~/Developer/mlc-overnight-builds/27c4ded/platform-matrix-macos-debug-unsigned/` | CI, arm64 |

@@ -140,7 +140,7 @@ median of 7 runs after one warm-up. The machine was an Apple-silicon Mac on
 macOS, using SQLite FTS5 through `sqflite_common_ffi`. Seeding took about 13.5 s.
 
 | Operation | Schema 4, no new indexes | With new indexes |
-|---|---:|---:|
+| --- | ---: | ---: |
 | Old home reload: list all parties, then each history (N+1)¹ | 673 ms | 658 ms |
 | New home first page (50, SQL join + `LIMIT`) | 41.4 ms | **0.4 ms** |
 | New home next page (50, keyset cursor) | 13.4 ms | **0.4 ms** |
@@ -178,7 +178,7 @@ Search now returns pages of 50 joined with the party name, ordered by
 input by 250 ms. Same benchmark and machine, December 2026:
 
 | Operation | Median |
-|---|---:|
+| --- | ---: |
 | Search `CASE-24680`, first page | 39.2 ms |
 | Search `refund` (12,500 hits), first page | 48.6 ms |
 | Search `refund`, next page (keyset) | 57.1 ms |
@@ -199,7 +199,7 @@ The 1.1.0 path took 71 statements to show the first 50 rows.
 `Flutter validation` runs on every pull request:
 
 | Job | Runner | Covers |
-|---|---|---|
+| --- | --- | --- |
 | Analyze and unit tests | ubuntu-latest | `flutter analyze`, and all unit and widget tests (in-memory and on-disk SQLite through FFI/FTS5) |
 | macOS integration | macos-15 | Builds the macOS app and runs `integration_test/core_journey_test.dart` against native SQLite, including the FTS4 fallback and the v1.1.0 record-management journey |
 | Linux integration | ubuntu-latest + xvfb | Builds the Linux desktop app and runs the same journey on the FFI/FTS5 path. The FTS4-only case is skipped there by design |
@@ -249,7 +249,7 @@ Platform acceptance in #7 is recorded as three kinds of evidence. Each one is
 recorded separately, because one kind doesn't prove another:
 
 | Evidence | What it proves | Typical command |
-|---|---|---|
+| --- | --- | --- |
 | **Build** | The app compiles and links for that target, unsigned | `flutter build windows --release`, `flutter build apk --debug`, `flutter build ios --simulator --no-codesign` |
 | **Runtime journey** | The app starts on that target and the core journey passes: record, edit, search, follow-up, reopen, against that platform's SQLite | `flutter test integration_test/core_journey_test.dart -d <device>` |
 | **Interactive picker** | The native PDF/JSON save and open dialogs save, cancel and report errors, and the files reopen | By hand on the target, with fictional data. The journey can't drive native dialogs |
@@ -264,7 +264,7 @@ kinds are recorded for it.
 ### What CI provides
 
 | Workflow | Trigger | Host (runner) | Build | Runtime journey |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `Flutter validation` | Every pull request and push to `main` | ubuntu-latest | — (format check, analyze, unit and widget tests) | — |
 | `Flutter validation` | Same | macos-15 | macOS debug (via the test) | macOS desktop, native SQLite with FTS4 fallback |
 | `Flutter validation` | Same | ubuntu-latest + xvfb | Linux debug (via the test) | Linux desktop, FFI/FTS5 |

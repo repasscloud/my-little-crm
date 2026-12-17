@@ -99,7 +99,7 @@ key only when the build runs with `FRK_RELEASE_SIGNING=1` and the
 them from repository secrets. Every other build uses the debug key:
 
 | How you build | Signed with |
-|---|---|
+| --- | --- |
 | `frk run <device>` / `scripts/run.sh <device>` | debug key |
 | `frk build android` / `frk build --deploy <device>` | debug key |
 | `flutter run --release`, `flutter build apk` | debug key |
@@ -216,7 +216,7 @@ The Android job needs the release keystore. Add these under **Settings →
 Secrets and variables → Actions** (or with `gh`):
 
 | Secret | Value |
-|---|---|
+| --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | the `.jks` file, base64-encoded |
 | `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
 | `ANDROID_KEY_ALIAS` | `mylittlecrm` (optional; this is the default) |
@@ -259,7 +259,7 @@ workflow (section 4a) doesn't build the bundle.
 ## 6. Host it
 
 | Option | Effort | Notes |
-|---|---|---|
+| --- | --- | --- |
 | **GitHub Releases** (recommended) | Lowest | `gh release create` after `frk release` (section 4), or the CI release. Free, gives a permanent download link, and works with **Obtainium**, an app that auto-updates sideloaded APKs from GitHub Releases. The repo must be public, or the release assets need to be hosted somewhere public. |
 | Cloudflare R2 or Pages | Low–medium | Upload the files from `dist/`. Gives you a custom domain such as `download.example.com/mylittlecrm.apk` and a landing page. Serve the file with `Content-Type: application/vnd.android.package-archive`. |
 | Google Play | Highest | Needs a US$25 one-off developer account and an **AAB** (`frk release vX.Y.Z android`, see section 5) instead of an APK. New personal accounts must run a closed test with 12+ testers for 14 days. Updates and trust are handled for you. |
