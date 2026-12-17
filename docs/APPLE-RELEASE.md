@@ -20,8 +20,11 @@ Before starting:
 1. Build and sign. Xcode makes the profile:
 
    ```bash
-   flutter build ipa --release
+   PATH="/usr/bin:$PATH" flutter build ipa --release
    ```
+
+   The `PATH` part makes Xcode use Apple's `rsync`. With Homebrew's, the export
+   fails with `exportArchive Copy failed`.
 
 2. Ask Apple to check it. This publishes nothing:
 
@@ -128,6 +131,7 @@ rm -rf build/macos build/ios dist/app-store "dist/macos/My Little CRM.app"
 ## What has been tried
 
 On 17 December 2026 both kinds of signing, the store package and the signed DMG
-were made on this Mac. Building the `.ipa`, notarizing the DMG and anything sent
-to App Store Connect have not been run yet. The ZIP was notarized in November
+were made on this Mac. The `.ipa` was built and
+its signature checked. Notarizing the DMG and anything sent to App Store Connect
+have not been run yet. The ZIP was notarized in November
 2026.
