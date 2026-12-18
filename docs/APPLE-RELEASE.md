@@ -59,12 +59,15 @@ Before starting:
    ```bash
    VERSION=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
    DMG="dist/macos/my-little-crm-$VERSION-macos.dmg"
-   rm -rf dist/macos/dmg && mkdir dist/macos/dmg
+   rm -rf dist/macos/dmg "$DMG" && mkdir dist/macos/dmg
    ditto "dist/macos/My Little CRM.app" "dist/macos/dmg/My Little CRM.app"
    ln -s /Applications dist/macos/dmg/Applications
-   hdiutil create -volname "My Little CRM" -srcfolder dist/macos/dmg -ov -format UDZO "$DMG"
+   diskutil image create from --format UDZO --volumeName "My Little CRM" dist/macos/dmg "$DMG"
    rm -rf dist/macos/dmg
    ```
+
+   `diskutil image create` replaces the deprecated `hdiutil create`. It won't
+   overwrite a file, hence the `rm` of an older `$DMG` first.
 
 3. Sign the DMG, then have Apple notarize it too (same terminal window, as it
    uses `$DMG`):
@@ -84,6 +87,23 @@ Before starting:
 
 5. Open the DMG, install from it and try the app. Then upload the DMG and its
    `.sha256` to the website or the GitHub release.
+
+### Or a PKG installer
+
+A DMG is the usual download. If an installer is wanted instead, after step 1
+(it uses the **Developer ID Installer** certificate, not the App Store one):
+
+```bash
+VERSION=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
+PKG="dist/macos/my-little-crm-$VERSION-macos.pkg"
+productbuild --component "dist/macos/My Little CRM.app" /Applications --sign "Developer ID Installer" "$PKG"
+xcrun notarytool submit "$PKG" --keychain-profile repasscloud-notary --wait
+xcrun stapler staple "$PKG"
+spctl --assess --type install --verbose=4 "$PKG"
+(cd dist/macos && shasum -a 256 "$(basename "$PKG")" > "$(basename "$PKG").sha256")
+```
+
+`spctl` must say `accepted` and `Notarized Developer ID`.
 
 ## 3. Mac App Store
 

@@ -108,7 +108,9 @@ Needed again only when one expires or is lost.
    `chmod 600 ~/.apple-keys/*.p12`, and save each password with `token_set`.
 
 **Distribution Managed** on Apple's site is kept by Apple for Xcode. The
-scripts can't use it; leave it there. **Developer ID Installer** isn't used.
+scripts can't use it; leave it there. **Developer ID Installer** (in the login
+keychain, no `.p12` copy) is only for a PKG installer outside the App Store:
+see "Or a PKG installer" in [APPLE-RELEASE.md](APPLE-RELEASE.md).
 
 ## 4. Mac App Store profile
 
