@@ -199,6 +199,21 @@ data-safety fixes.
   `Flutter validation` now also checks formatting and runs on `main`.
 - New end-to-end journeys, large-ledger time limits and demo isolation tests
   (#114).
+- **App Store and Mac App Store**: 1.2.0 is the first version uploaded to App
+  Store Connect, for iPhone, iPad and Mac (build 20). Signing and uploads run
+  on the Mac, step by step: see `docs/APPLE-RELEASE.md` and
+  `docs/APPLE-SETUP.md`.
+- **Store listing**: listing text, subtitles and artwork in all seven
+  languages, and screenshots for iPhone, iPad, iPhone Duo and Mac, with
+  fictional sample data translated per language. `tool/store_listing/app_store.sh`
+  remakes them, and `tool/store_listing/app_preview.sh` records the iPhone app
+  preview video.
+- `scripts/sign-macos.sh` clears the quarantine attribute from the Mac App
+  Store provisioning profile, which Apple rejects (ITMS-91109), and fails if
+  any file in the app keeps it.
+- CI jobs that build or test the app are paused to save GitHub Actions
+  minutes; run `flutter analyze` and `flutter test` locally before pushing
+  (`docs/GITHUB-ACTIONS.md`).
 
 ## [1.1.2] - 2026-11-16
 
