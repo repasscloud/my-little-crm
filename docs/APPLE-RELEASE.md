@@ -55,7 +55,8 @@ Before starting:
    result is `dist/macos/My Little CRM.app`.
 
 2. Put the app in a DMG with a laid-out window (white background, big icons,
-   an arrow to Applications, the RePass Cloud logo):
+   an arrow to Applications, the RePass Cloud logo; the mounted disk shows
+   the app's icon):
 
    ```bash
    DMG=$(scripts/make-dmg.sh)

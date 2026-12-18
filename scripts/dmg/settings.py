@@ -9,6 +9,8 @@ files = [app]
 symlinks = {"Applications": "/Applications"}
 
 format = "UDZO"
+# The mounted disk's icon (sidebar, desktop, title bar): the app's own.
+icon = os.path.join(app, "Contents/Resources/AppIcon.icns")
 background = defines["background"]  # noqa: F821
 window_rect = ((200, 120), (660, 420))
 default_view = "icon-view"
