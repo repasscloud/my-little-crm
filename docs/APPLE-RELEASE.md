@@ -54,20 +54,17 @@ Before starting:
    If Apple is slow, finish later with `scripts/macos-notary-finish.sh`. The
    result is `dist/macos/My Little CRM.app`.
 
-2. Put the app and an Applications shortcut in a DMG:
+2. Put the app in a DMG with a laid-out window (white background, big icons,
+   an arrow to Applications, the RePass Cloud logo):
 
    ```bash
-   VERSION=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
-   DMG="dist/macos/my-little-crm-$VERSION-macos.dmg"
-   rm -rf dist/macos/dmg "$DMG" && mkdir dist/macos/dmg
-   ditto "dist/macos/My Little CRM.app" "dist/macos/dmg/My Little CRM.app"
-   ln -s /Applications dist/macos/dmg/Applications
-   diskutil image create from --format UDZO --volumeName "My Little CRM" dist/macos/dmg "$DMG"
-   rm -rf dist/macos/dmg
+   DMG=$(scripts/make-dmg.sh)
    ```
 
-   `diskutil image create` replaces the deprecated `hdiutil create`. It won't
-   overwrite a file, hence the `rm` of an older `$DMG` first.
+   It writes `dist/macos/my-little-crm-<version>-macos.dmg` and sets `$DMG`
+   to it. The first run installs `dmgbuild` into `build/dmg-venv`. The
+   background is drawn by `scripts/dmg/background.py`; icon positions are in
+   `scripts/dmg/settings.py`. Run it again after any change, then sign afresh.
 
 3. Sign the DMG, then have Apple notarize it too (same terminal window, as it
    uses `$DMG`):
