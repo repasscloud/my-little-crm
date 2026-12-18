@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put the signed, notarized app in a DMG with a laid-out window: a black
+# Put the signed, notarized app in a DMG with a laid-out window: a white
 # background, big icons, an arrow to Applications and the RePass Cloud logo.
 #
 #   scripts/make-dmg.sh
