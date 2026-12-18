@@ -71,7 +71,7 @@ call log,notes,contacts,complaint,follow up,reminder,journal,history,refund,offl
 | Build | 20 |
 | Support URL | `https://repasscloud.com/contact/` |
 | Marketing URL | `https://repasscloud.com/products/my-little-crm/` |
-| Copyright | `2026 RePass Cloud Pty Ltd` |
+| Copyright | `2026 RePass Cloud Pty Ltd. All rights reserved.` |
 | Screenshots | `screenshots/<model>/`, named `{number}-{model}-{language}-{screen}.png`. `iphone-medium` and `ipad-13` are in every language (`en de es fr it ko pt-BR`); `iphone-large`, `iphone-duo-closed` and `mac` in English only, which Apple scales or reuses for the other languages. Chinese has no app translation: use the English ones. |
 | App preview video | `previews/iphone-medium.mp4` (English, 886 × 1920, about 28 s). Upload it under iPhone with Dynamic Island (medium display); remake it with `tool/store_listing/app_preview.sh`. |
 

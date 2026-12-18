@@ -34,6 +34,9 @@ case $channel in
     app_id=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$tmp/profile.plist")
     [[ $app_id == "$team.$bundle_id" ]] || fail "profile is for $app_id, not $team.$bundle_id"
     cp "$profile" "$app/Contents/embedded.provisionprofile"
+    # A downloaded profile keeps its quarantine attribute, which the App Store
+    # rejects (ITMS-91109).
+    xattr -c "$app/Contents/embedded.provisionprofile"
     /usr/libexec/PlistBuddy \
       -c "Add :com.apple.application-identifier string $team.$bundle_id" \
       -c "Add :com.apple.developer.team-identifier string $team" "$tmp/app.entitlements"
@@ -60,4 +63,5 @@ ents=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
 grep -q 'com.apple.security.app-sandbox' <<< "$ents" || fail "sandbox entitlement missing"
 if grep -q 'get-task-allow' <<< "$ents"; then fail "get-task-allow must not be present"; fi
 [[ $(lipo -archs "$app/Contents/MacOS/My Little CRM") == arm64 ]] || fail "app is not arm64 only"
+if xattr -r "$app" | grep -q com.apple.quarantine; then fail "quarantine attribute left in the app"; fi
 echo "OK: signed for $channel: $app"
