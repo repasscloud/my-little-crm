@@ -19,9 +19,10 @@ cleanup() {
 }
 
 trap cleanup EXIT # even when a step fails
-flutter build ios --simulator --debug -t tool/store_listing/app_store_main.dart
-
 only=${1:-}
+[[ $only == mac ]] ||
+  flutter build ios --simulator --debug -t tool/store_listing/app_store_main.dart
+
 # The App Store's language for each of the app's: the file name's tag.
 typeset -A locales=(en en_US de de_DE es es_ES fr fr_FR it it_IT ko ko_KR pt-BR pt_BR)
 langs=(en de es fr it ko pt-BR)
@@ -82,11 +83,14 @@ shoot iphone-duo-closed iPhone-Duo 6 "$duo" 1 en
 shoot ipad-13 "$ipad" 5 "$runtime" '' $langs
 
 if [[ -z $only || $only == mac ]]; then
+  # Korean has a run of its own, in the Mac's Korean font.
   flutter test tool/store_listing/app_store_mac_test.dart --update-goldens
-  rm -rf docs/app-store/screenshots/mac
-  mv tool/store_listing/out/mac docs/app-store/screenshots/mac
-  for f in docs/app-store/screenshots/mac/*.png; do
-    n=${f:t}; mv "$f" "${f:h}/${n%%-*}-mac-en-${n#*-}"
+  flutter test tool/store_listing/app_store_mac_test.dart --update-goldens --dart-define=KOREAN=true
+  out=docs/app-store/screenshots/mac
+  rm -rf $out; mkdir -p $out
+  for f in tool/store_listing/out/mac/*/*.png; do
+    n=${f:t}; lang=${f:h:t}
+    mv "$f" "$out/${n%%-*}-mac-$lang-${n#*-}"
   done
   rm -rf tool/store_listing/out
 fi

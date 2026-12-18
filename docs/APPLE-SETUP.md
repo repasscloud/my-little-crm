@@ -159,9 +159,9 @@ update the two IDs in `~/.zshrc`.
   | `ipad-13` | iPad 13-inch | 2064 × 2752 |
   | `mac` | Mac | 2880 × 1800 |
 
-  Files are named `{number}-{model}-{language}-{screen}.png`. `iphone-medium`
-  and `ipad-13` come in every language (en, de, es, fr, it, ko, pt-BR), with
-  the sample records translated; the others are English.
+  Files are named `{number}-{model}-{language}-{screen}.png`. `iphone-medium`,
+  `ipad-13` and `mac` come in every language (en, de, es, fr, it, ko, pt-BR),
+  with the sample records translated; the others are English.
 
   The app preview video, `docs/app-store/previews/iphone-medium.mp4`, is
   made by `tool/store_listing/app_preview.sh`.
