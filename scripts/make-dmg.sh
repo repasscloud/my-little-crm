@@ -7,8 +7,12 @@
 #   scripts/make-dmg.sh             build, sign, notarize, staple, check
 #   scripts/make-dmg.sh --no-sign   build only, to look at the layout
 #
-# Run after scripts/build-macos.sh. Writes dist/macos/my-little-crm-<version>-macos.dmg
-# (and .sha256). Needs Pillow; dmgbuild is installed into build/dmg-venv on first use.
+# Run scripts/build-macos.sh first: it builds, signs and notarizes the app.
+# This checks the app matches pubspec.yaml's version and build, is signed with
+# the RePass Cloud Developer ID and is notarized, and stops if not.
+#
+# Writes dist/macos/my-little-crm-<version>-macos.dmg and its .sha256. Needs
+# Pillow; dmgbuild is installed into build/dmg-venv on first use.
 set -euo pipefail
 
 sign=true
@@ -21,13 +25,28 @@ esac
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 app="dist/macos/My Little CRM.app"
 version=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
+build=$(sed -nE 's/^version: *[0-9.]+\+([0-9]+).*/\1/p' pubspec.yaml)
 dmg="dist/macos/my-little-crm-$version-macos.dmg"
 fail() { echo "ERROR: $*" >&2; exit 1; }
-[[ -d $app ]] || fail "$app not found; run scripts/build-macos.sh first."
+rebuild="Run scripts/build-macos.sh first, then this again."
+
+# The app must be the one pubspec.yaml describes, signed and notarized by
+# scripts/build-macos.sh.
+[[ -d $app ]] || fail "$app not found. $rebuild"
+plist="$app/Contents/Info.plist"
+app_version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+app_build=$(plutil -extract CFBundleVersion raw "$plist")
+[[ $app_version == "$version" && $app_build == "$build" ]] ||
+  fail "the app is $app_version ($app_build), but pubspec.yaml says $version ($build). $rebuild"
 if $sign; then
+  codesign --verify --deep --strict "$app" 2>/dev/null || fail "the app's signature is broken. $rebuild"
+  info=$(codesign -dvv "$app" 2>&1)
+  grep -q "^Authority=Developer ID Application: .*(S4B6L5VAFG)$" <<< "$info" ||
+    fail "the app isn't signed with the RePass Cloud Developer ID. $rebuild"
   xcrun stapler validate "$app" >/dev/null 2>&1 ||
-    fail "$app is not notarized; finish scripts/build-macos.sh first."
+    fail "the app isn't notarized. If scripts/build-macos.sh is waiting for Apple, finish with scripts/macos-notary-finish.sh; otherwise: $rebuild"
 fi
+if $sign; then echo "App: $app_version ($app_build), Developer ID signed and notarized"; fi
 
 venv=build/dmg-venv
 if [[ ! -x $venv/bin/dmgbuild ]]; then
