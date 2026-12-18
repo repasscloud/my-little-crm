@@ -54,36 +54,25 @@ Before starting:
    If Apple is slow, finish later with `scripts/macos-notary-finish.sh`. The
    result is `dist/macos/My Little CRM.app`.
 
-2. Put the app in a DMG with a laid-out window (white background, big icons,
-   an arrow to Applications, the RePass Cloud logo; the mounted disk shows
-   the app's icon):
+2. Make the DMG, sign it, have Apple notarize it, staple the ticket, check
+   it and write its `.sha256`:
 
    ```bash
-   DMG=$(scripts/make-dmg.sh)
+   scripts/make-dmg.sh
    ```
 
-   It writes `dist/macos/my-little-crm-<version>-macos.dmg` and sets `$DMG`
-   to it. The first run installs `dmgbuild` into `build/dmg-venv`. The
-   background is drawn by `scripts/dmg/background.py`; icon positions are in
-   `scripts/dmg/settings.py`. Run it again after any change, then sign afresh.
+   The window has a white background, big icons, an arrow to Applications and
+   the RePass Cloud logo, and the mounted disk shows the app's icon. The script
+   stops with Apple's log if notarization fails, and unless the check says
+   `Notarized Developer ID`. The result is
+   `dist/macos/my-little-crm-<version>-macos.dmg` and its `.sha256`.
 
-3. Sign the DMG, then have Apple notarize it too (same terminal window, as it
-   uses `$DMG`):
+   `scripts/make-dmg.sh --no-sign` builds the DMG only, to look at the layout.
+   The first run installs `dmgbuild` into `build/dmg-venv`. The background is
+   drawn by `scripts/dmg/background.py`; icon positions are in
+   `scripts/dmg/settings.py`.
 
-   ```bash
-   codesign --timestamp --sign "Developer ID Application" "$DMG"
-   xcrun notarytool submit "$DMG" --keychain-profile repasscloud-notary --wait
-   xcrun stapler staple "$DMG"
-   ```
-
-4. Check it. It must say `accepted` and `Notarized Developer ID`:
-
-   ```bash
-   spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
-   (cd dist/macos && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
-   ```
-
-5. Open the DMG, install from it and try the app. Then upload the DMG and its
+3. Open the DMG, install from it and try the app. Then upload the DMG and its
    `.sha256` to the website or the GitHub release.
 
 ### Or a PKG installer
