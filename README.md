@@ -195,6 +195,7 @@ for corrections, migration behavior, and remaining platform-acceptance limits.
 - [Browser demo](docs/WEB-DEMO.md)
 - [Dependencies](docs/DEPENDENCIES.md)
 - Releasing: [Android](docs/ANDROID-RELEASE.md), [Apple](docs/APPLE-RELEASE.md),
+  [GitHub and Homebrew](docs/GITHUB-RELEASE.md),
   [Apple setup](docs/APPLE-SETUP.md), [Play Store listing](docs/play-store/README.md)
 - [Stage 1 review evidence](docs/delivery/STAGE-1-REVIEW.md)
 

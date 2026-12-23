@@ -85,15 +85,16 @@ For 1.2.0 (build 20). Paste it all, tags included:
 
 ```
 <en-US>
+New in 1.2.0:
+
 • Attach photos, letters and other files
 • Get reminders when a follow-up is due
 • Back up and restore everything
 • Undo deletes, merges and completed follow-ups
-• Use the app in seven languages
-• Choose light or dark
-• Faster search, and multi-word search now works
-• New look for phones, tablets and foldables
+• Save phone numbers and email addresses
+• Use the app in seven languages, in light or dark
+• Faster search and a fresh look for phones, tablets and foldables
 
-Your records are upgraded the first time you open this version.
+Still private by design: no account, works offline, and the app never uploads your data.
 </en-US>
 ```

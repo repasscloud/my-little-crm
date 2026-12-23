@@ -16,6 +16,7 @@ Milestones** still runs; it builds nothing.
 | Flutter validation | the checks below, before every push |
 | Release, Android | [ANDROID-RELEASE.md](ANDROID-RELEASE.md), section 4 |
 | Release, Mac, iPhone and iPad | [APPLE-RELEASE.md](APPLE-RELEASE.md) |
+| Release, publishing on GitHub and Homebrew | `scripts/github-release.sh vX.Y.Z` ([GITHUB-RELEASE.md](GITHUB-RELEASE.md)) |
 | Release, web demo | `scripts/web-demo.sh deploy` ([WEB-DEMO.md](WEB-DEMO.md)) |
 | Release, Windows | **Not possible on a Mac.** It needs a Windows PC, or the `windows` job turned back on |
 
