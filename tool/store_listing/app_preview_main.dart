@@ -1,7 +1,8 @@
 // The real app with sample data, walked through at a person's pace for the
-// App Store app preview video. Run by app_preview.sh in a simulator: it prints
-// "VIDEO READY" when the first screen is up and "VIDEO DONE" at the end, and
-// the script records the screen in between.
+// store and YouTube videos. Run by app_preview.sh in an iPhone simulator and
+// app_preview_android.sh in an Android emulator: it prints "VIDEO READY" when
+// the first screen is up and "VIDEO DONE" at the end, and the script records the
+// screen in between. "VIDEO MARK" lines say when each part starts.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_little_crm/app.dart';
 
 import 'sample_data.dart';
+
+// Android logs print() and drops stdout; on iOS debugPrint goes to the system log.
+void say(String line) {
+  if (Platform.isAndroid) {
+    print(line); // ignore: avoid_print
+  } else {
+    stdout.writeln(line);
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,10 +64,11 @@ Future<void> main() async {
   }
 
   await pause(4000);
-  stdout.writeln('VIDEO READY'); // debugPrint goes to the system log
+  say('VIDEO READY');
   await pause(2500);
 
   // Log a call.
+  say('VIDEO MARK log');
   await tap(find.text('Add interaction'), 900);
   await type(find.byKey(const Key('party-name')), 'Harbour Bank');
   await type(
@@ -70,21 +81,27 @@ Future<void> main() async {
   );
   FocusManager.instance.primaryFocus?.unfocus();
   await pause(900);
+  say('VIDEO MARK saved');
   await tap(find.text('Save interaction'), 2500);
 
   // What still needs chasing.
+  say('VIDEO MARK followups');
   await tab('Follow-ups');
 
   // Everything with one company.
+  say('VIDEO MARK parties');
   await tab('Parties');
+  say('VIDEO MARK history');
   await tap(find.text('Brightwave Energy'), 3000);
+  say('VIDEO MARK back');
   navigator.currentState!.pop();
   await pause(900);
 
   // Find it again later.
+  say('VIDEO MARK search');
   await tab('Search');
   await type(find.byType(TextField), 'refund');
   FocusManager.instance.primaryFocus?.unfocus();
   await pause(3000);
-  stdout.writeln('VIDEO DONE');
+  say('VIDEO DONE');
 }

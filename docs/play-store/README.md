@@ -10,8 +10,9 @@ Upload-ready assets for the Google Play listing of My Little CRM
 | Phone screenshots | `screenshots/phone/*.png` (6) | 1080 × 1920 (9:16) | 2–8, each side 320–3,840 px |
 | 7-inch tablet screenshots | `screenshots/tablet-7in/*.png` (6) | 1080 × 1920 (9:16) | up to 8, each side 320–3,840 px |
 | 10-inch tablet screenshots | `screenshots/tablet-10in/*.png` (6) | 1620 × 2880 (9:16) | up to 8, each side 1,080–7,680 px |
+| Video | a YouTube link: see [YOUTUBE.md](../YOUTUBE.md) | 1920 × 1080 | public or unlisted, ads off, not age-restricted |
 
-All files are 24-bit PNGs (no alpha), each well under 1 MB. Upload screenshots
+All images are 24-bit PNGs (no alpha), each well under 1 MB. Upload screenshots
 in filename order.
 
 ## How they're made

@@ -1,15 +1,18 @@
-"""Makes the YouTube video: 1920 x 1080, the app on the left, text on the right,
-a voice-over and music, from the App Store app preview recording.
+"""Makes the YouTube videos: 1920 x 1080, the app on the left, text on the right,
+a voice-over and music, from the recordings made by app_preview.sh (iPhone) and
+app_preview_android.sh (Android, for Google Play).
 
-    python3 tool/store_listing/youtube.py [voice.sh options]
-    python3 tool/store_listing/youtube.py --voice bf_emma --audio synthwave
+    python3 tool/store_listing/youtube.py iphone|android [voice.sh options]
+    python3 tool/store_listing/youtube.py android --voice bf_emma --audio synthwave
+
+The titles, descriptions and tags to upload them with are in docs/YOUTUBE.md.
 
 Speech and music are made by RePass Cloud's marketing tool, voice.sh in
 swoovr-marketing/video (set VOICE_SH if it is elsewhere), with the Kokoro voice
 model from kokoro-blog-reader. Options go straight to it: see its README.
 Needs ffmpeg, and Python with Pillow.
 
-Writes to dist/youtube/: the video with voice and music, the same with voice only,
+Writes to dist/youtube/<iphone or android>/: the video with voice and music, the same with voice only,
 its subtitles (.srt) and a thumbnail. Each scene lasts as long as its words.
 """
 
@@ -24,16 +27,20 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "docs/app-store/previews/iphone-medium.mp4"
-OUT = ROOT / "dist/youtube"
+if sys.argv[1:2] not in (["iphone"], ["android"]):
+    sys.exit("usage: youtube.py iphone|android [voice.sh options]")
+PLATFORM = sys.argv[1]
+ANDROID = PLATFORM == "android"
+SOURCE = ROOT / ("docs/play-store/previews/android-phone.mp4" if ANDROID else "docs/app-store/previews/iphone-medium.mp4")
+OUT = ROOT / "dist/youtube" / PLATFORM
 WORK = OUT / "work"
-NAME = "my-little-crm-youtube"
+NAME = f"my-little-crm-{PLATFORM}"
 VOICE_SH = Path(os.environ.get("VOICE_SH", "/Volumes/LaCie/Developer/swoovr-marketing/video/voice.sh"))
 MUSIC = ["--audio", "paulyudin-minimal", "--audio-level", "-16"]  # unless options are given
 
 W, H, FPS = 1920, 1080, 30
-PHONE_W, PHONE_H = 452, 980  # 886 x 1920, scaled
-PHONE_X, PHONE_Y, RADIUS, BEZEL = 210, 50, 62, 12
+PHONE_W, PHONE_H = (442, 980) if ANDROID else (452, 980)  # the recording, scaled
+PHONE_X, PHONE_Y, RADIUS, BEZEL = 210, 50, 34 if ANDROID else 62, 12
 TEXT_X, TEXT_W = 850, 960
 LEAD, TAIL, FADE = 0.6, 0.7, 0.4  # silence before and after the words; crossfade
 BREATH = 0.3  # between sentences
@@ -64,6 +71,13 @@ SCENES = [
      "No account, no ads, and no tracking. Your records stay on your device. "
      "My Little CRM, from RePass Cloud."),
 ]
+# The same scenes in the Android recording; app_preview_android.sh prints the times.
+ANDROID_CUTS = [
+    [(0.0, 0.5)], [(0.5, 2.2)], [(2.3, 9.65)], [(10.2, 12.1)], [(12.65, 13.9)],
+    [(14.4, 15.9), (16.3, 18.7)], [(20.2, 22.95)], [(22.9, 23.0)],
+]
+if ANDROID:
+    SCENES = [(cuts, *rest) for cuts, (_, *rest) in zip(ANDROID_CUTS, SCENES, strict=True)]
 
 
 def run(*args) -> None:
@@ -178,7 +192,7 @@ def scene(i: int, duration: float) -> None:
 
 def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
-    options = sys.argv[1:]
+    options = sys.argv[2:]
     voice = []  # the options that change how long the words take
     for flag in ("--voice", "--speed", "--pause"):
         if flag in options:

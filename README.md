@@ -197,7 +197,7 @@ for corrections, migration behavior, and remaining platform-acceptance limits.
 - Releasing: [Android](docs/ANDROID-RELEASE.md), [Apple](docs/APPLE-RELEASE.md),
   [GitHub and Homebrew](docs/GITHUB-RELEASE.md),
   [Apple setup](docs/APPLE-SETUP.md), [Play Store listing](docs/play-store/README.md)
-- YouTube video: `python3 tool/store_listing/youtube.py` makes it, with a voice-over
+- [YouTube videos](docs/YOUTUBE.md): how to make them, and the titles, descriptions and tags
 - [Stage 1 review evidence](docs/delivery/STAGE-1-REVIEW.md)
 
 ## Verification
