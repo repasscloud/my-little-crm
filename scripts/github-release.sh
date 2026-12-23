@@ -77,6 +77,7 @@ check_dmg() {
 # The tap's CI must accept a zip for Apple silicon only, or it never promotes the cask.
 clone_tap() {
   tap="$work/homebrew-tap"
+  [[ ! -d $tap ]] || return 0   # --all checks it early, before publishing
   # A fresh clone, so nothing half-finished in a local checkout is pushed.
   git clone --quiet --depth 1 --branch dev "$tap_url" "$tap" || fail "cannot reach the dev branch of $tap_url"
   grep -q 'depends_on arch: :arm64' "$tap/validate.sh" ||
