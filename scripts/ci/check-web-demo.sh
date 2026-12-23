@@ -36,6 +36,8 @@ while IFS= read -r f; do
   case $f in
     *.html|*.js|*.mjs|*.wasm|*.json|*.png|*.otf|*.ttf|*.frag|*.bin|*.symbols) ;;
     ./_headers|./.htaccess|*/NOTICES) ;;
+    # Licence texts for the Open Source Licences screen (#127) and the fonts.
+    ./assets/assets/licences/*.txt|./assets/assets/fonts/OFL*.txt) ;;
     *) unexpected+=" $f" ;;
   esac
 done < <(find . -type f)
