@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
-# Publishes a release from this Mac: the GitHub release with the Android APK and the
-# branded macOS DMG and zip, then the Homebrew cask. Uses no GitHub Actions minutes.
+# Publishes a release from this Mac: the GitHub release with the Android APK, the branded
+# macOS DMG and zip, and the Windows installer and zip, then the Homebrew cask.
 #
 #   scripts/github-release.sh v1.2.0             do everything: check, upload, publish, Homebrew
 #   scripts/github-release.sh v1.2.0 --draft     stop before publishing, to check the draft on GitHub
@@ -9,8 +9,8 @@
 #
 # First run `frk release v1.2.0 android --no-bump` and push the tag. A macOS app and DMG
 # already built for this version and build are reused; otherwise they are built, signed and
-# notarized here. A Windows zip is included if you put one, built on a Windows PC, at
-# dist/v1.2.0/my-little-crm-1.2.0-windows-x64.zip.
+# notarized here. GitHub Actions builds the Windows files from the tag
+# (windows-release.yml); this starts it, waits and downloads them to dist/v1.2.0/windows.
 #
 # If a run fails, fix the problem and run it again: an unpublished draft is reused.
 # See docs/GITHUB-RELEASE.md.
@@ -36,6 +36,9 @@ mode=${2:---all}
 version=${tag#v}
 dist=dist/$tag
 out=$dist/github   # exactly what is uploaded
+windows=$dist/windows
+winzip=my-little-crm-$version-windows-x64.zip
+setup=my-little-crm-$version-windows-x64-setup.exe
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -72,6 +75,24 @@ check_dmg() {
   check_app "$mount/My Little CRM.app" || ok=false
   hdiutil detach -quiet "$mount" || hdiutil detach -quiet -force "$mount"
   [[ $ok == true ]]
+}
+
+windows_ready() {
+  [[ -f $windows/$setup && -f $windows/$setup.sha256 && -f $windows/$winzip && -f $windows/$winzip.sha256 ]] &&
+    (cd "$windows" && shasum -a 256 -c --quiet *.sha256)
+}
+
+# Starts the Windows build, waits for it and downloads its files.
+build_windows() {
+  local url run
+  url=$(gh workflow run windows-release.yml --repo "$repo" --ref main -f tag="$tag")
+  run=${url##*/}
+  [[ $run == <-> ]] || fail "could not start the Windows build: $url"
+  print "$url"
+  gh run watch "$run" --repo "$repo" --exit-status --interval 20 >/dev/null || fail "the Windows build failed: $url"
+  rm -rf "$windows"
+  gh run download "$run" --repo "$repo" --name windows --dir "$windows"
+  windows_ready || fail "the Windows files from $url are incomplete or damaged"
 }
 
 # The tap's CI must accept a zip for Apple silicon only, or it never promotes the cask.
@@ -187,6 +208,15 @@ else
   check_dmg "$dmg" || fail "$dmg is not a notarized $full DMG"
 fi
 
+if windows_ready 2>/dev/null; then
+  print "Using the Windows files already in $windows."
+elif [[ $mode == --local ]]; then
+  print "No Windows files in $windows yet; a real run builds them on GitHub."
+else
+  step "Building for Windows on GitHub"
+  build_windows
+fi
+
 step "Collecting the files"
 rm -rf "$out"
 mkdir -p "$out"
@@ -197,12 +227,7 @@ ditto -c -k --sequesterRsrc --keepParent "$app" "$out/my-little-crm-$version-mac
 mkdir "$work/zip"
 ditto -x -k "$out/my-little-crm-$version-macos.zip" "$work/zip"
 check_app "$work/zip/My Little CRM.app" || fail "the macOS zip does not hold a notarized $full app"
-windows="my-little-crm-$version-windows-x64.zip"
-if [[ -f $dist/$windows ]]; then
-  cp "$dist/$windows" "$out/"
-else
-  print "No $dist/$windows, so this release has no Windows download."
-fi
+if windows_ready 2>/dev/null; then cp "$windows/$setup" "$windows/$winzip" "$out/"; fi
 (cd "$out" && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
 
 {
@@ -211,8 +236,15 @@ fi
   print "| macOS (Apple silicon) | \`my-little-crm-$version-macos.dmg\` |"
   print "| macOS with Homebrew | \`brew install --cask repasscloud/tap/my-little-crm\` |"
   print "| Android | \`my-little-crm-$version-android.apk\` |"
-  [[ ! -f $out/$windows ]] || print "| Windows 10/11 (x64) | \`$windows\` |"
+  if [[ -f $out/$setup ]]; then
+    print "| Windows 10/11 (x64) installer | \`$setup\` |"
+    print "| Windows 10/11 (x64), no installer | \`$winzip\` |"
+  fi
   print "\nEach file has a matching \`.sha256\` checksum. The macOS app is signed and notarized by Apple."
+  if [[ -f $out/$setup ]]; then
+    print "\nThe Windows files are not code signed yet, so SmartScreen may warn about an unrecognised"
+    print "app: choose **More info**, then **Run anyway**."
+  fi
 } >> "$work/notes.md"
 cp "$work/notes.md" "$dist/notes.md"
 ls -l "$out" | awk 'NR > 1 {print $5, $9}'

@@ -1,8 +1,9 @@
 # GitHub Actions: paused
 
 Since 17 December 2026 every job that builds or tests the app is commented out,
-to save minutes. Everything is done on the Mac instead. Only **Auto Close
-Milestones** still runs; it builds nothing.
+to save minutes. Everything is done on the Mac instead. Only two still run:
+**Auto Close Milestones**, which builds nothing, and **Windows release build**,
+which `scripts/github-release.sh` starts for each release.
 
 - **Pushing to `main` checks nothing**, and **a `release` commit publishes
   nothing**.
@@ -18,7 +19,7 @@ Milestones** still runs; it builds nothing.
 | Release, Mac, iPhone and iPad | [APPLE-RELEASE.md](APPLE-RELEASE.md) |
 | Release, publishing on GitHub and Homebrew | `scripts/github-release.sh vX.Y.Z` ([GITHUB-RELEASE.md](GITHUB-RELEASE.md)) |
 | Release, web demo | `scripts/web-demo.sh deploy` ([WEB-DEMO.md](WEB-DEMO.md)) |
-| Release, Windows | **Not possible on a Mac.** It needs a Windows PC, or the `windows` job turned back on |
+| Release, Windows | `scripts/github-release.sh vX.Y.Z` starts `windows-release.yml` ([GITHUB-RELEASE.md](GITHUB-RELEASE.md)) |
 
 ```bash
 flutter pub get

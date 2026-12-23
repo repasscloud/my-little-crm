@@ -1,7 +1,7 @@
 # GitHub release and Homebrew
 
-Made on the Mac with `scripts/github-release.sh`. It uses no GitHub Actions
-minutes.
+Made on the Mac with `scripts/github-release.sh`. Only the Windows build runs on
+GitHub Actions.
 
 ## Each release
 
@@ -44,14 +44,22 @@ reused. If it fails after publishing, run it with `--publish` to finish.
 | `my-little-crm-X.Y.Z-macos.dmg` | People downloading the Mac app. Apple silicon only |
 | `my-little-crm-X.Y.Z-macos.zip` | Homebrew: the same app |
 | `my-little-crm-X.Y.Z-android.apk` | Installing on Android without Google Play |
-| `my-little-crm-X.Y.Z-windows-x64.zip` | Windows, only if you supply it (below) |
+| `my-little-crm-X.Y.Z-windows-x64-setup.exe` | Installing on Windows |
+| `my-little-crm-X.Y.Z-windows-x64.zip` | Windows without installing: unzip and run |
 
 Each has a `.sha256`. The Google Play bundle (`.aab`) is not published. The notes
 are the version's `CHANGELOG.md` section and a table of downloads.
 
-**Windows** can't be built on a Mac. On a Windows PC, at the release tag, run
-`flutter build windows --release`, zip `build\windows\x64\runner\Release`, and
-put it at `dist/vX.Y.Z/my-little-crm-X.Y.Z-windows-x64.zip` before step 2.
+**Windows** can't be built on a Mac, so the script starts
+[`windows-release.yml`](../.github/workflows/windows-release.yml) on GitHub, which
+builds from the tag, checks that the app installs, opens and uninstalls, and runs
+the integration journey. The script then downloads the files to
+`dist/vX.Y.Z/windows`; delete that folder to build them again.
+
+The installer is made by Inno Setup from `scripts/windows/installer.iss`. It
+installs for the current user, so it needs no administrator, and uninstalling
+keeps the records. **It is not code signed yet**: until it is, SmartScreen may warn
+people, and the release notes say so.
 
 ## The cask
 
