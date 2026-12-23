@@ -60,6 +60,9 @@ jobs:
           $version, $build = $line.Matches[0].Groups[1].Value, $line.Matches[0].Groups[2].Value
           if ($env:TAG -ne "v$version") { throw "the tag is $env:TAG but pubspec.yaml says $version" }
           "VERSION=$version", "BUILD=$build", "NAME=my-little-crm-$version-windows-x64" >> $env:GITHUB_ENV
+      # v1.2.0 was tagged with Flutter's default icon. Later tags already have ours.
+      - name: Use the app's icon
+        run: Copy-Item packaging/windows/runner/resources/app_icon.ico app/windows/runner/resources/app_icon.ico
       - name: Build
         working-directory: app
         run: |
