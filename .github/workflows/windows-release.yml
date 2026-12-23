@@ -1,0 +1,165 @@
+name: Windows release build
+
+# Builds the Windows installer and zip for a release tag, which a Mac can't do.
+# scripts/github-release.sh starts it, then downloads the files and publishes
+# them with the rest. By hand:
+#   gh workflow run windows-release.yml --ref main -f tag=v1.2.0
+#
+# The app is built from the tag; the installer script comes from the branch this
+# runs on. Nothing is code signed yet. It uses no secrets and publishes nothing:
+# the files are only a short-lived artifact.
+
+run-name: Windows ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v1.2.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ inputs.tag }}
+  cancel-in-progress: true
+
+env:
+  # Keep in sync with release.yml.
+  FLUTTER_VERSION: '3.47.9'
+
+jobs:
+  build:
+    name: Installer and zip
+    runs-on: windows-2022 # has Inno Setup
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: packaging
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: app
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Read the version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $line = Select-String -Path app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)'
+          $version, $build = $line.Matches[0].Groups[1].Value, $line.Matches[0].Groups[2].Value
+          if ($env:TAG -ne "v$version") { throw "the tag is $env:TAG but pubspec.yaml says $version" }
+          "VERSION=$version", "BUILD=$build", "NAME=my-little-crm-$version-windows-x64" >> $env:GITHUB_ENV
+      - name: Build
+        working-directory: app
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter build windows --release
+      - name: Add the Visual C++ runtime
+        run: |
+          $release = 'app/build/windows/x64/runner/Release'
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw 'no Visual C++ runtime found' }
+          Copy-Item "$crt/msvcp140.dll", "$crt/vcruntime140.dll", "$crt/vcruntime140_1.dll" $release
+          # Without these a PC that lacks the runtime can't start the app.
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Select-Object -Last 1
+          foreach ($file in Get-ChildItem $release -File | Where-Object Extension -in '.exe', '.dll') {
+            $needs = & $dumpbin /nologo /dependents $file.FullName |
+              Select-String '^\s+((msvcp|vcruntime|concrt|vccorlib)\S*\.dll)' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value }
+            foreach ($dll in $needs) {
+              if (-not (Test-Path "$release/$dll")) { throw "$($file.Name) needs $dll" }
+            }
+          }
+          Get-ChildItem $release | Format-Table Name, Length
+      - name: Make the zip and installer
+        run: |
+          New-Item -ItemType Directory -Force staging, dist | Out-Null
+          Copy-Item -Recurse app/build/windows/x64/runner/Release "staging/$env:NAME"
+          Compress-Archive -Path "staging/$env:NAME" -DestinationPath "dist/$env:NAME.zip"
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DAppBuild=$env:BUILD" `
+            "/DSource=$PWD\staging\$env:NAME" `
+            "/DIcon=$PWD\app\windows\runner\resources\app_icon.ico" `
+            "/DOut=$PWD\dist" packaging/scripts/windows/installer.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed: $LASTEXITCODE" }
+      - name: Install, open and uninstall it
+        run: |
+          $setup = "$PWD/dist/$env:NAME-setup.exe"
+          $folder = "$env:RUNNER_TEMP\My Little CRM"
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$folder`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "the installer failed: $($p.ExitCode)" }
+          $exe = "$folder\my_little_crm.exe"
+          $shown = (Get-Item $exe).VersionInfo.ProductVersion
+          if ($shown -ne "$env:VERSION+$env:BUILD") { throw "the app says it is $shown" }
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 20
+          New-Item -ItemType Directory -Force check | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD\check\app.png")
+          $app.Refresh()
+          if ($app.HasExited) { throw "the app closed by itself: $($app.ExitCode)" }
+          $data = "$env:APPDATA\RePass Cloud Pty Ltd\My Little CRM"
+          Get-ChildItem $data | Format-Table Name, Length
+          Stop-Process $app
+          $app.WaitForExit()
+          $p = Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "the uninstaller failed: $($p.ExitCode)" }
+          Start-Sleep 5
+          if (Test-Path $exe) { throw 'the app is still there after uninstalling' }
+          if (-not (Get-ChildItem $data -Filter *.sqlite)) { throw 'the records are gone after uninstalling' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: check
+          path: check/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Checksums
+        run: |
+          foreach ($file in Get-ChildItem dist -File) {
+            $sha = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            [IO.File]::WriteAllText("$($file.FullName).sha256", "$sha  $($file.Name)`n")
+          }
+          Get-ChildItem dist | Format-Table Name, Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Journey on Windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - run: flutter test integration_test/core_journey_test.dart -d windows
