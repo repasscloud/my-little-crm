@@ -11,7 +11,9 @@ flutter test tool/store_listing/screenshots_test.dart --update-goldens
 for dir in phone tablet-7in tablet-10in; do
   rm -rf "docs/play-store/screenshots/$dir"
   mkdir -p "docs/play-store/screenshots/$dir"
-  cp tool/store_listing/out/$dir/*.png "docs/play-store/screenshots/$dir/"
+  for shot in tool/store_listing/out/$dir/*.png; do
+    cp "$shot" "docs/play-store/screenshots/$dir/$dir-${shot:t}"
+  done
 done
 rm -rf tool/store_listing/out
 

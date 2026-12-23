@@ -4,7 +4,8 @@ How to sign, build and publish the My Little CRM Android APK so users can
 download and install it directly (sideloading).
 
 **Quick version (local):** add a `CHANGELOG.md` section, commit, then run
-`frk release vX.Y.Z android` (section 4) and `git push origin main vX.Y.Z`.
+`frk release vX.Y.Z android --no-bump` (section 4) and
+`git push origin main vX.Y.Z`.
 
 **Quick version (CI):** bump `pubspec.yaml`, add a `CHANGELOG.md` section, commit and
 push, then push a commit whose whole message is `release` to `main`. GitHub
@@ -63,7 +64,7 @@ Who does what:
 - **frk (on your Mac):** runs `flutter analyze` and `flutter test` (the
   `checks` in `release.yaml`), builds the signed APK and AAB with the key from
   this folder, checks the signer against the pinned certificate, writes
-  `dist/vX.Y.Z/`, and makes the release commit and tag. It never pushes or
+  `dist/vX.Y.Z/`, and makes the release tag. It never pushes or
   uploads anything.
 - **GitHub Actions:** `Flutter validation` checks formatting, analysis, unit
   tests and the macOS, Linux and web builds on every pull request and push to
@@ -122,15 +123,22 @@ Before each release:
 
 1. Add a `## [x.y.z] - YYYY-MM-DD` section to [`CHANGELOG.md`](../CHANGELOG.md).
    It's required for this app.
-2. Commit and push.
+2. Set the version and build number, the same in `pubspec.yaml` and
+   `lib/core/app_version.dart` (a test compares them).
+3. Commit and push.
 
 Then:
 
 ```bash
-frk release v1.2.0 android --dry-run   # rehearse: every check, nothing changed
-frk release v1.2.0 android             # signed APK + AAB into dist/v1.2.0/
-git push origin main v1.2.0            # frk never pushes
+frk release v1.2.0 android --no-bump --dry-run   # rehearse: every check, nothing changed
+frk release v1.2.0 android --no-bump             # signed APK + AAB into dist/v1.2.0/
+git push origin main v1.2.0                      # frk never pushes
 ```
+
+> **Always use `--no-bump` in this app** (needs flutter-release-kit 0.4.0, or its
+> `dev` branch). It keeps the build number, so Android and the App Store share
+> one. Without it, `frk` raises the number in `pubspec.yaml` only: the app would
+> then show the old number in Settings and record it in backups.
 
 `frk release`:
 
@@ -139,13 +147,14 @@ git push origin main v1.2.0            # frk never pushes
 3. Requires the CHANGELOG section.
 4. Opens the release key before the slow build.
 5. Runs `flutter analyze` and `flutter test`.
-6. Commits `version: X.Y.Z+N`, with the build number raised automatically.
+6. With `--no-bump`, makes no commit when `pubspec.yaml` already has this
+   version, and tags the current commit.
 7. Builds the AAB and the APK.
 8. Rejects either if it's debug-signed, if its signer isn't the pinned release
    key, or if it isn't `com.repasscloud.mylittlecrm`.
 9. Writes `dist/vX.Y.Z/my-little-crm-X.Y.Z+N.aab` and `.apk`, plus
    `SHA256SUMS` and `release-record.txt`.
-10. Tags `vX.Y.Z`. On any failure it undoes the commit and creates no tag.
+10. Tags `vX.Y.Z`. On any failure it creates no tag.
 
 To publish the APK on GitHub from your Mac:
 
@@ -257,7 +266,8 @@ workflow (section 4a) doesn't build the bundle.
   `<build> (<version>)`, e.g. `15 (1.0.0)`. Keep that suggestion.
 - **Release notes:** at most 500 characters per language, in
   `<en-US>…</en-US>` tags. Write a short, user-facing summary of the
-  `CHANGELOG.md` section.
+  `CHANGELOG.md` section. The text for this version is in
+  [play-store/README.md](play-store/README.md#release-notes-500-characters-at-most).
 
 ## 6. Host it
 
@@ -282,8 +292,9 @@ release, or use Obtainium to track the GitHub Releases page.
 ## Release checklist
 
 - [ ] `CHANGELOG.md` has a section for the new version, committed on `main`
-- [ ] `frk release vX.Y.Z android --dry-run` passes
-- [ ] `frk release vX.Y.Z android` succeeded (signer is the release certificate)
+- [ ] `pubspec.yaml` and `lib/core/app_version.dart` have the right build number
+- [ ] `frk release vX.Y.Z android --no-bump --dry-run` passes
+- [ ] `frk release vX.Y.Z android --no-bump` succeeded (signer is the release certificate)
 - [ ] `git push origin main vX.Y.Z`
 - [ ] For GitHub: `gh release create` with the APK and `SHA256SUMS`
 - [ ] For Google Play: `dist/vX.Y.Z/*.aab` uploaded in Play Console

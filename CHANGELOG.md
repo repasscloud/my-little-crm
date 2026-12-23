@@ -214,6 +214,12 @@ data-safety fixes.
 - CI jobs that build or test the app are paused to save GitHub Actions
   minutes; run `flutter analyze` and `flutter test` locally before pushing
   (`docs/GITHUB-ACTIONS.md`).
+- **Android**: the signed app bundle and APK are also build 20. They are made on
+  the Mac with `frk release v1.2.0 android --no-bump`: see
+  `docs/ANDROID-RELEASE.md`.
+- The Google Play screenshots, featured graphic and listing text show 1.2.0.
+- The web demo can be published again: its check had rejected the app's own
+  licence texts.
 
 ## [1.1.2] - 2026-11-16
 
@@ -372,13 +378,13 @@ then, your device's own security protects the local database.
 
 ### Installing on Android
 
-1. Download `app-release.apk` from this release on your phone.
+1. Download the `.apk` file from this release on your phone.
 2. When prompted, allow your browser or file manager to install unknown apps.
 3. Open the file and tap **Install**. Play Protect may warn about an unknown
    developer; this is expected for apps installed outside Google Play.
 
-[1.2.0]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.2.0
-[1.1.2]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.2
-[1.1.1]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.1
-[1.1.0]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.1.0
-[1.0.0]: https://github.com/danijeljw-RPC/my-little-crm/releases/tag/v1.0.0
+[1.2.0]: https://github.com/repasscloud/my-little-crm/releases/tag/v1.2.0
+[1.1.2]: https://github.com/repasscloud/my-little-crm/releases/tag/v1.1.2
+[1.1.1]: https://github.com/repasscloud/my-little-crm/releases/tag/v1.1.1
+[1.1.0]: https://github.com/repasscloud/my-little-crm/releases/tag/v1.1.0
+[1.0.0]: https://github.com/repasscloud/my-little-crm/releases/tag/v1.0.0

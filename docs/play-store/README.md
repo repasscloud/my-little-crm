@@ -39,39 +39,61 @@ Requires Flutter and Python 3 with Pillow. The script is not part of
 
 Keep a record of who you spoke with, what was said, and what they promised.
 
-## Full description (about 1,900 characters)
+## Full description (4,000 characters at most)
 
 My Little CRM is a simple, private way to keep track of your own conversations with companies, services and people.
 
 Called your energy provider, bank, insurer or landlord? Write down who you spoke with, what was discussed and what was promised, so the next time you call you have the details in front of you.
 
 WHY KEEP YOUR OWN RECORD?
-Important conversations get scattered across phone calls, emails, chats and letters. When a promised callback never comes or a refund goes missing, your own notes are what help you stay on top of it.
+Important conversations get scattered across phone calls, emails, chats and letters. When a promised callback never comes or a refund goes missing, your own dated notes help you stay on top of it.
 
 LOG EVERY INTERACTION
 • Record the company or person you dealt with
-• Note how you were contacted: phone, email, SMS, letter, chat or other
-• Save the name of the person you spoke to
+• Note how you were in touch: phone, email, SMS, letter, chat or other
+• Save the name, phone number or email address of the person you spoke to
 • Keep reference, ticket and case numbers together
-• Write down any commitment they made, such as "refund within 5 business days"
-• Add a summary of what was said, with the date and time
+• Write down what they promised, such as "refund within 5 business days"
+• Attach photos, letters and other files
 
 NEVER MISS A FOLLOW-UP
-Set a follow-up due date on any interaction. The Follow-ups screen shows everything still outstanding, so you know when it's time to chase things up. Mark them done when they're resolved.
+Set a follow-up date on any interaction and get a reminder when it's due. The Follow-ups screen shows everything still outstanding. You can hide the details so nothing personal shows on your lock screen.
 
 SEE THE FULL HISTORY
-Open any company or person to see every interaction with them in order, so you can quickly see what was said before.
+Open any company or person to see every interaction with them in order.
 
 SEARCH
-Find a past conversation, reference number or commitment in seconds.
+Find a past conversation, reference number or promise in seconds.
 
-EXPORT YOUR HISTORY
-Export a history as a PDF to share, print or attach to a complaint, or as a JSON file for your own records.
+EXPORT AND BACK UP
+Export a history as a PDF to share, print or attach to a complaint, or as a JSON file for your own records. Save a backup of everything, wherever you choose, and restore it when you need it.
+
+MADE FOR PHONES AND TABLETS
+Light and dark appearance, side-by-side lists and details on larger screens, and support for larger text. Available in English, German, Spanish, French, Italian, Korean and Portuguese.
 
 PRIVATE BY DESIGN
 • No account or sign-up
 • Works fully offline
-• Your data stays on your device and is never uploaded
+• The app never sends your records to us
 • No ads, no analytics, no tracking
 
 My Little CRM is made for personal, at-home use: an easy way to keep your own record and stay ahead.
+
+## Release notes (500 characters at most)
+
+For 1.2.0 (build 20). Paste it all, tags included:
+
+```
+<en-US>
+• Attach photos, letters and other files
+• Get reminders when a follow-up is due
+• Back up and restore everything
+• Undo deletes, merges and completed follow-ups
+• Use the app in seven languages
+• Choose light or dark
+• Faster search, and multi-word search now works
+• New look for phones, tablets and foldables
+
+Your records are upgraded the first time you open this version.
+</en-US>
+```

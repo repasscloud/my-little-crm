@@ -91,7 +91,7 @@ step 3.
 
 ```sh
 scripts/web-demo.sh package
-# ✓ dist/mylittlecrm-demo-1.1.2.zip (17M), 52 files
+# ✓ dist/mylittlecrm-demo-1.2.0.zip
 ```
 
 The version in the name comes from `pubspec.yaml`. The same files are also
@@ -130,7 +130,7 @@ being downloaded.
 From a terminal, for example:
 
 ```sh
-unzip dist/mylittlecrm-demo-1.1.2.zip -d mylittlecrm-demo
+unzip dist/mylittlecrm-demo-1.2.0.zip -d mylittlecrm-demo
 rsync -av --delete mylittlecrm-demo/ user@server:/var/www/mylittlecrm-demo/
 ```
 

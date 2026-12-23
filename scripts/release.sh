@@ -1,9 +1,10 @@
 #!/usr/bin/env zsh
 # Local releases now use `frk release` (flutter-release-kit):
 #
-#   frk release v1.2.0 android          signed APK + AAB into dist/v1.2.0/, commit + tag
-#   frk release v1.2.0 android web      several targets
-#   frk release v1.2.0 --all --skip-unavailable
+#   frk release v1.2.0 android --no-bump      signed APK + AAB into dist/v1.2.0/, + tag
+#   frk release v1.2.0 android web --no-bump  several targets
+#
+# --no-bump keeps the build number, so it matches lib/core/app_version.dart.
 #
 # frk runs analyze and tests, signs and writes dist/, commits and tags; it never pushes.
 # See https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
@@ -27,10 +28,10 @@ trigger=false
 yes=false
 for arg in "$@"; do
   case $arg in
-    --publish|--draft|--aab) print -u2 "error: $arg moved to frk: frk release vX.Y.Z android (see --help)"; exit 2 ;;
+    --publish|--draft|--aab) print -u2 "error: $arg moved to frk: frk release vX.Y.Z android --no-bump (see --help)"; exit 2 ;;
     --trigger) trigger=true ;;
     --yes|-y) yes=true ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) print -u2 "error: unknown option $arg (try --help)"; exit 2 ;;
   esac
 done
@@ -89,6 +90,6 @@ if $trigger; then
   exit 0
 fi
 
-print -u2 "Local builds moved to frk. Use, for example:  frk release v$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//; s/+.*//') android"
+print -u2 "Local builds moved to frk. Use, for example:  frk release v$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//; s/+.*//') android --no-bump"
 print -u2 "(scripts/release.sh --trigger still starts the CI release.)"
 exit 2

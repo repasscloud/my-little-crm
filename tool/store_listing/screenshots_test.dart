@@ -60,6 +60,14 @@ Future<void> _pumpApp(WidgetTester tester, _Device device) async {
   final service = await tester.runAsync(sampleLedger);
   await tester.pumpWidget(MyLittleCrmApp(service: service));
   await tester.pumpAndSettle();
+  // Decode the header logo, or the first screenshot is taken without it.
+  await tester.runAsync(
+    () => precacheImage(
+      const AssetImage('assets/logo.png'),
+      tester.element(find.byType(Scaffold).first),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 Future<void> _tapTab(WidgetTester tester, String label) async {

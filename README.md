@@ -85,10 +85,13 @@ release commit and tag. It never pushes or uploads anything: you push, and you
 upload the AAB to Google Play by hand.
 
 ```sh
-frk release v1.2.0 android --dry-run   # rehearse
-frk release v1.2.0 android             # dist/v1.2.0/, release commit + tag
+frk release v1.2.0 android --no-bump --dry-run   # rehearse
+frk release v1.2.0 android --no-bump             # dist/v1.2.0/ + tag
 git push origin main v1.2.0
 ```
+
+`--no-bump` keeps the build number in `pubspec.yaml`, so Android has the same one
+as the App Store.
 
 See the [release guide](docs/ANDROID-RELEASE.md) and flutter-release-kit's
 [RELEASING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md).
@@ -116,7 +119,13 @@ See the [release guide](docs/ANDROID-RELEASE.md) and flutter-release-kit's
 - **Back up and restore** the whole ledger as one `.crmbackup` file
   ([guide](docs/BACKUP-RESTORE.md)). A restore is checked before it replaces
   anything, and the current ledger is kept until the restore has succeeded.
-- **Light and dark themes** follow the system. On tablets, desktop windows,
+- **Attach files**, up to 25 MB each, to an interaction, and open them in the
+  device's own apps.
+- **Seven languages**: English, German, Spanish, French, Italian, Korean and
+  Portuguese. The app follows the device's language, or the one you choose in
+  **More options > Settings** ([details](docs/LOCALIZATION.md)).
+- **Light and dark themes** follow the system, or the one you choose in
+  **Settings**. On tablets, desktop windows,
   Split View and folding phones, the app uses a navigation rail and shows
   lists and details side by side when they fit, keeping your place and any
   unsaved edit when the window changes size.

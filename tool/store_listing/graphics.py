@@ -69,7 +69,7 @@ def featured_graphic() -> None:
         draw.text((66, 342 + i * 40), line, font=regular, fill=(235, 245, 255))
 
     # Phone screenshot, cropped by the bottom edge.
-    shot = Image.open(OUT / "screenshots/phone/01-interactions.png").convert("RGB")
+    shot = Image.open(OUT / "screenshots/phone/phone-01-interactions.png").convert("RGB")
     phone_w = 300
     phone = shot.resize((phone_w, round(shot.height * phone_w / shot.width)), Image.LANCZOS)
     frame_pad = 10
